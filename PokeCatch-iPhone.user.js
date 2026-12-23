@@ -1,0 +1,559 @@
+// ==UserScript==
+// @name         Poke'Catch · 冒险调节器 · 触屏版
+// @namespace    fielddial.pokecatch
+// @version      1.9.4
+// @updateURL    https://raw.githubusercontent.com/rexyizhouhu/PokeCatch-Updates/master/PokeCatch-iPhone.meta.js
+// @downloadURL  https://raw.githubusercontent.com/rexyizhouhu/PokeCatch-Updates/master/PokeCatch-iPhone.user.js
+// @description  单人冒险倍速、野外、神兽、培育屋、团战、超级石掉落和地下通道配队、循环、归队自动重置、独立倍速和次数调节。仅适配 v0.6.312。野外和地下倍速按角色记忆，重开页面、团战或神兽捕获后继续。
+// @match        https://pokecatch-online.app/*
+// @run-at       document-start
+// @grant        none
+// @sandbox      raw
+// @noframes
+// ==/UserScript==
+(()=>{
+'use strict';
+if(window.top!==window||location.origin!=='https://pokecatch-online.app'||location.pathname!=='/'||'__fieldDial' in window)return;
+const build='9c5cbb99cb575349c4c6c9294379e8af7a5bbe4e07877c6b74f3731ffe9d7a83';
+const srcURL=location.origin+'/bundle/app.'+build.slice(0,10)+'.js';
+function note(msg){
+ const el=document.createElement('div');
+ el.style.cssText='position:fixed;right:14px;bottom:14px;max-width:310px;z-index:2147483646;background:#181e30;color:#fed48c;border:1px solid #a58b4e;padding:12px;font:14px/1.6 system-ui;border-radius:12px';
+ el.textContent=msg;el.onclick=()=>el.remove();
+ (document.body||document.documentElement).append(el);
+ setTimeout(()=>el.remove(),13000);
+}
+const factors=[10,30,50,100,300,500];
+function makePanel(){
+ const host=document.createElement('div');host.id='field-dial-root';
+ document.body.append(host);
+const view=host.attachShadow({mode:'open'});
+view.innerHTML=`
+<style>
+:host{all:initial;position:fixed;z-index:2147483646;right:12px;bottom:14px;color:#f4f6fe;font:14px/1.5 "Microsoft YaHei",system-ui,sans-serif;color-scheme:dark}
+*{box-sizing:border-box} [hidden]{display:none!important}
+button,input{font:inherit;color:inherit;border:1px solid #3a485c;background:#202a3a;border-radius:8px}
+button{cursor:pointer;padding:6px 12px;font-weight:600}button:hover{background:#354255}
+#mini{box-shadow:0 4px 16px #0006;padding:8px 12px;display:flex;align-items:center;gap:7px;border-radius:20px}
+#dot{background:#ffc16a;display:block;width:8px;height:8px;border-radius:50%}
+#progress{position:absolute;right:0;bottom:48px;width:max-content;max-width:90vw;padding:10px 14px;border-radius:12px;background:#131c29ed;color:#89f1cf;box-shadow:0 6px 18px #0005;font-variant-numeric:tabular-nums;white-space:pre-line;font-size:13px}
+#shifts{display:flex;gap:3px;padding:3px;border-radius:12px;background:#131c29}#shifts button{font-size:12px;padding:6px 8px}
+.presets button{min-width:0;padding-inline:3px!important;font-variant-numeric:tabular-nums}
+@media(max-width:490px){#rate{display:none}#mini{padding:6px;font-size:12px}#shifts button{font-size:11px;padding:5px 4px}}
+#panel{position:absolute;bottom:48px;right:0;width:min(342px,calc(100vw - 24px));background:#131c29;border:1px solid #344255;border-radius:17px;box-shadow:0 14px 60px #0008;overflow:auto;max-height:calc(100dvh - 85px);overscroll-behavior:contain;padding:17px}
+header,footer,label,.tabs{display:flex;align-items:center;justify-content:space-between;gap:6px}
+h2{font-size:18px;margin:0}small,p{color:#acbace;font-size:12px}p{margin:9px 0 6px;line-height:1.65}
+#status{color:#ffd28d;overflow-wrap:anywhere}.tabs{margin:14px 0 8px;padding:3px;background:#0b121d;border-radius:10px}.tabs button{background:transparent;color:#a8b5c8;padding:7px 5px;flex:1;border:0}.tabs button[aria-selected=true]{background:#283849;color:#7ce6be}
+label{font-weight:600;margin-top:12px}input{padding:4px;width:76px;text-align:center;font-variant-numeric:tabular-nums}input:disabled{opacity:.6}
+label span{display:flex;gap:5px;align-items:center}label button,.presets button{font-size:12px;padding:4px 8px;font-weight:400}
+.presets{display:flex;gap:5px;margin:7px 0 14px}.presets button{flex:1}
+#panel .presets.quota{display:grid;grid-auto-flow:row;grid-template-columns:repeat(4,minmax(0,1fr))}
+#panel .presets.quota button:last-child{grid-column:span 2;white-space:nowrap}
+button.on{background:#143d37;color:#87edca;border-color:#32776b}
+footer{border-top:1px solid #2c394b;padding-top:12px;margin-top:12px}
+#close{background:#7ce6be;color:#0e2825;border-color:transparent}
+#reset{font-size:12px}#help{display:block;line-height:1.7}
+
+:host{right:calc(10px + env(safe-area-inset-right,0px));bottom:calc(76px + env(safe-area-inset-bottom,0px));font-family:-apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+#mini,button,#panel input{min-height:44px;font-size:14px;touch-action:manipulation}
+#mini{padding:9px 14px;border-radius:24px;border-color:#528578;background:#132b2b}
+#panel{position:fixed;right:calc(8px + env(safe-area-inset-right,0px));bottom:calc(8px + env(safe-area-inset-bottom,0px));width:min(388px,calc(100% - 16px - env(safe-area-inset-right,0px) - env(safe-area-inset-left,0px)));padding:0 14px 12px;max-height:calc(100vh - 26px);max-height:calc(100dvh - 20px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));-webkit-overflow-scrolling:touch}
+header{position:sticky;top:0;z-index:1;background:#131c29;padding:10px 0 7px;box-shadow:0 1px #2c394b}
+header button{min-width:58px}#panel input{font-size:16px;width:96px}
+#panel .presets button{padding:5px 0!important;font-size:13px}
+#panel .presets{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:5px}
+#panel .presets.speeds{grid-auto-flow:row;grid-template-columns:repeat(3,1fr)}
+#panel .presets.speeds button:first-child:nth-last-child(7){grid-column:1/-1}
+#shifts,#rate,#progress,#panel:not([hidden])+div{display:none!important}
+#panel p,#help,small{font-size:13px}
+#quick{min-height:44px;background:#43262b;border-color:#a2555d;color:#ffdfdc}
+@media(max-height:480px){:host{bottom:calc(12px + env(safe-area-inset-bottom,0px))}}
+.tabs{gap:2px}.tabs button{white-space:nowrap;min-width:0;padding-inline:2px}
+@media(max-width:360px){.tabs button{font-size:12px}}
+</style>
+<div id="progress" role="status" hidden></div>
+<section id="panel">
+<header><h2>冒险调节器</h2><button id="close">收起</button></header>
+<p id="status" role="status">正在启动…</p>
+<nav class="tabs"></nav>
+<main></main><small id="help"></small>
+<footer><button id="reset">重置其他设置</button><small>官网 v0.6.312</small></footer>
+<p>改动可能随官网自动同步。重置保留两项倍速，不能撤销已产生的进度。</p>
+</section>
+<div style="display:flex;align-items:center;gap:4px"><span id="rate" hidden style="font-size:12px;background:#131c29;border-radius:8px;padding:5px"></span><div id="shifts">${factors.map(n=>'<button data-factor="'+n+'">'+n+'×</button>').join('')}</div><button id="quick" hidden>停止</button><button id="mini" aria-expanded="true"><i id="dot"></i><span>调节</span></button></div>`;
+const $=s=>view.querySelector(s);
+const groups=[
+ ['野外','高速档在前台分批结算，暂停战斗画面。实际倍速取决于设备性能。收起后点「停止」即可退出。只改普通野外的新遭遇和实际投球，不改变捕获筛选、背包容量或重复转糖规则。',[
+ ['pace','高速结算','×',factors,10,500],
+ ['catch','投球成功率','%',[0,50,90,100]],
+ ['shine','野外闪光率','%',[0,1,10,100]]]],
+ ['神兽','传说区域或活动中的普通神兽投球（如洛奇亚）用第一项。游走神兽（如雷公）用第二项。设置的是最终概率，选「原版」恢复树果加成。游走时有大师球仍会优先消耗并必中。闪光团战请到「团战」调整。',[
+ ['legend','传说神兽捕获率','%',[0,10,50,100]],
+ ['roam','游走神兽捕获率','%',[0,10,50,100]]]],
+ ['孵蛋','产蛋需要百变怪、可生蛋的寄养对象和空位。孵化时间只影响新蛋，蛋闪率仅作用于本机判定的蛋，不覆盖服务器结果或固定结果。',[
+ ['lay','产蛋周期','秒',[5,30,60,300],1,14400],
+ ['hatch','新蛋孵化','秒',[1,5,30,60],1,14400],
+ ['egg','蛋闪光率','%',[0,1,50,100]]]],
+ ['团战','每日闪光团战的首领本来就是闪光。捕获率在胜利投球时生效，保底球优先。体力和攻击按原值的百分比设置，保留队伍阶级对体力的影响，下次生成团战路线生效。',[
+ ['raid','首领捕获率','%',[0,10,50,100]],
+ ['hp','首领体力','%',[1,10,50,100],1,200],
+ ['power','首领攻击','%',[1,10,50,100],1,200],
+ ['elite','精英闪光团战捕获率','%',[0,10,50,100]]]],
+ ['Mega','前两项用于章节 Mega 团战，必闪首领保持必闪。野外掉落需通关卡洛斯并击败符合条件的野生宝可梦。地点和天气限制照旧，同色石不重复掉落。',[
+ ['mega','首领闪光率','%',[0,10,50,100]],
+ ['gem','团战超级石掉落率','%',[0,10,50,100]],
+ ['wildGem','野外超级石掉落率','%',[0,10,50,100]]]],
+ ['地下','开启自动重置后，已归队的宝可梦可再次出发，每队仍消耗 1 次。持续领取会按守护者配队，保留主队、参战成员和起始层。借用成员不自动配队或重置，含借用成员的队伍不加速，请手动领取。后台暂停循环。',[
+ ['dailyTrips','每日探险上限','次',[30,50,100,300,500,99999],10,99999],
+ ['tripPace','探险倍速','×',[10,50,100,300,500],10,500]]]
+];
+const conf=Object.create(null),spec=groups.flatMap(g=>g[2]);
+for(const [k] of spec)conf[k]=null;
+const stats=Object.create(null);
+let profileKey=null,stored='';
+const summary='倍速按角色保留 · 仅在调节器中切换';
+const isSpeed=k=>k==='pace'||k==='tripPace';
+// Advance only the active expeditions, at the game's own progress reads and saves.
+// Preserve each route's duration and floor table. No extra network or save calls.
+let app=null,tripState=null,stamp=0,tripFactor=1,visible=!document.hidden;
+stats.bindTrips=a=>{app=a};
+const inactive=Object.freeze({});
+const localMode=()=>app?.CONFIG.SOLO&&!app.Cloud?.eggServer&&app.TabLock?.mine()!==false;
+Object.defineProperty(stats,'local',{get:()=>localMode()?stats:inactive});
+const borrowed=m=>m?.lent||app.FriendLend?.isCopy(m?.uid);
+const hasLoan=slot=>slot.mons?.some(borrowed)||slot.team?.some(uid=>app.FriendLend?.isCopy(uid));
+// One click processes a snapshot of finished parties and fills each open bay once.
+// The loop is opt-in, scoped to this character and game day, with no server polling.
+let bays=null,entered=false,autoDay='',cycleTimer=0,running=false,runToken=0;
+let autoReset=false,report='',controls=new Set();
+const hint='按守护者优化配队，保留主队和已选起始层。';
+function paintTrips(){
+ for(const c of controls){
+  if(!c.node.isConnected){controls.delete(c);continue}
+  c.once.disabled=!entered||running||!!autoDay;
+  c.clearUsed.disabled=!entered||running;
+  c.clearUsed.setAttribute('aria-checked',String(autoReset));
+  c.clearUsed.textContent='归队自动重置 · '+(autoReset?'开':'关');
+  c.repeat.disabled=!entered||(running&&!autoDay);
+  c.repeat.setAttribute('aria-checked',String(!!autoDay));
+  c.repeat.textContent='持续领取并出发 · '+(autoDay?'开':'关');
+  c.msg.textContent=!entered?'进入游戏后即可使用。':report||hint;
+ }
+}
+function mountTrips(target){
+ if(!target||target.querySelector('[data-trip-tools]'))return;
+ const node=document.createElement('div');node.dataset.tripTools='';
+ target.prepend(node);
+ const area=node.attachShadow({mode:'open'});
+ area.innerHTML=`<style>
+ :host{display:block;margin:2px 0 14px;container-type:inline-size;font:13px/1.5 system-ui,sans-serif}
+ section{display:grid;grid-template-columns:auto 1fr;gap:7px}
+ button{color:#e5edf8;min-height:44px;font:600 13px/1.35 system-ui,sans-serif;border-radius:10px;border:1px solid #486179;background:#203249;padding:7px 10px;cursor:pointer;touch-action:manipulation}
+ button:first-child{background:#82e7c3;color:#102e29;border-color:#82e7c3}
+ button:disabled{opacity:.55;cursor:default}
+ button[aria-checked=true]{background:#124939;border-color:#6ee5bc;color:#a5ffdb}
+ output{display:block;margin-top:7px;color:#bbcbdd;font-size:12px;overflow-wrap:anywhere;white-space:pre-line}
+ button[data-clear-used]{grid-column:1/-1}button[data-clear-used][aria-checked=false]{color:#ffe0a2;border-color:#7a6440;background:#322c24}
+ @container (min-width:520px){section{grid-template-columns:1fr 1.2fr 1fr}button[data-clear-used]{grid-column:auto}}
+ @container (max-width:265px){section{grid-template-columns:1fr}}
+ </style><section><button type="button">领取并出发</button><button type="button" role="switch" aria-label="持续领取并出发"></button><button type="button" role="switch" data-clear-used aria-label="归队自动重置" title="开启后立即重置已归队宝可梦的出战记录，之后每次领取自动重置"></button></section><output role="status"></output>`;
+ const [once,repeat,clearUsed]=area.querySelectorAll('button'),msg=area.querySelector('output');
+ controls.add({node,once,repeat,clearUsed,msg});node.addEventListener('click',ev=>ev.stopPropagation());
+ once.onclick=()=>runTrips(false);
+ clearUsed.onclick=toggleTripReset;
+ repeat.onclick=()=>{
+  if(autoDay){stopLoop('已关闭持续出发。正在探险的队伍会正常返回。');return}
+  if(running||!readyTrips())return;
+  autoDay=app.Underground.dayKey();remember();paintTrips();runTrips(true);
+ };
+ paintTrips();
+}
+// Both the native and automatic claim paths run here before the game's own save.
+stats.onTripReturn=(day,mons)=>{
+ if(!autoReset||!entered||!profileKey||!app.CONFIG.SOLO||app.Cloud?.eggServer||
+    app.TabLock?.mine()===false||app.Game.inSandbox()||day!==app.Game.S.under)return;
+ for(const m of mons)if(!borrowed(m))delete day.used[m.uid];
+};
+function toggleTripReset(){
+ if(running||!visible||document.hidden||!entered||!profileKey)return;
+ if(autoReset){
+  autoReset=false;remember();report='已关闭。之后归队的宝可梦保留出战记录。';paintTrips();return;
+ }
+ if(!readyTrips())return;
+ const {Game:g,Underground:u}=app;
+ if(g.inSandbox()||u.busy()||document.querySelector('#evt-pick.open')){
+  report='请等队伍准备完毕并关闭选队窗口，再开启。';paintTrips();return;
+ }
+ // Include teammates who returned before the option was enabled. Keep active IDs marked.
+ const day=u.today(),prior=day.used,away=new Set(u.slots().flatMap(slot=>slot.team));
+ const ids=Object.keys(prior).filter(id=>prior[id]&&!app.FriendLend?.isCopy(id)&&!away.has(id)&&!away.has(Number(id)));
+ if(ids.length){
+  day.used={...prior};
+  for(const id of ids)delete day.used[id];
+  try{g.save()}catch{
+   day.used=prior;report='保存失败，已还原出战记录。';paintTrips();return;
+  }
+ }
+ autoReset=true;remember();
+ report=(ids.length?'已重置 '+ids.length+' 只。':'')+'领取后可再次出发，剩余 '+u.left()+' 次。';
+ paintTrips();
+ if(ids.length)bays.refresh();
+}
+function cancelTimer(){clearTimeout(cycleTimer);cycleTimer=0}
+function stopLoop(msg){
+ cancelTimer();runToken++;
+ const wasOn=!!autoDay;autoDay='';
+ if(wasOn)remember();
+ report=msg;paintTrips();
+}
+function scheduleTrips(){
+ cancelTimer();
+ if(entered&&autoDay&&visible&&!running)cycleTimer=setTimeout(()=>runTrips(true),1200);
+}
+function readyTrips(){
+ let why='';
+ if(!entered||!bays||!profileKey)why='请先进入游戏。';
+ else if(!app.CONFIG.SOLO||app.Cloud?.eggServer)why='仅支持本地结算的地下通道。';
+ else if(app.TabLock?.mine()===false)why='请在当前游戏的主标签页操作。';
+ else if(!app.Underground.unlocked())why='请先取得森林徽章，解锁地下通道。';
+ if(why)stopLoop(why);
+ return !why;
+}
+stats.tripBays=api=>{bays=api};
+stats.tripMount=mountTrips;
+stats.tripReady=()=>{entered=true;paintTrips();scheduleTrips()};
+document.addEventListener('visibilitychange',scheduleTrips);
+window.addEventListener('pageshow',scheduleTrips);
+window.addEventListener('pagehide',cancelTimer);
+// Same level-100 counter score and team restrictions as the game's Optimise action.
+function pickTeam(bay){
+ const {Game:g,Underground:u,Adventure:adv,CONFIG:cfg}=app;
+ const count=cfg.UNDERGROUND.TEAM,foes=u.guardsOf(u.theme(bay).key);
+ if(!foes.length)return [];
+ const blocked=new Set([...g.S.team,...(g.S.road||[]),...g.plannedTeam(),...g.activeTeam()]);
+ for(let j=0;j<u.slotsMax();j++)if(j!==bay&&!bays.slot(j))for(const id of bays.team(j))blocked.add(id);
+ const scores=new Map(),rows=[];
+ for(const m of g.allMons()){
+  if(borrowed(m)||blocked.has(m.uid)||u.why(m))continue;
+  const key=[m.id,Math.min(100,m.level),!!m.shiny,m.rank??0,m.statMult??1,m.hpMult??1].join('/');
+  if(!scores.has(key))scores.set(key,foes.reduce((v,id)=>v+adv.counterParts(m,{id,level:100,boss:false}).value,0)/foes.length);
+  const value=scores.get(key);
+  if(Number.isFinite(value))rows.push({uid:m.uid,value,dot:0,para:0,legend:g.isLegend(m.id),mon:m});
+ }
+ rows.sort((a,b)=>b.value-a.value);
+ const seen=new Set(),pool=rows.filter(({mon})=>{
+  const id=g.beingOf(mon);if(id&&seen.has(id))return false;
+  seen.add(id);return true;
+ });
+ while(pool.length>=count){
+  const ids=adv.counterTeam(pool,count),team=ids.map(id=>g.getMon(id));
+  const clash=team.find((m,i)=>team.slice(0,i).some(other=>g.teamApart(m,other)));
+  if(!clash)return ids;
+  pool.splice(pool.findIndex(m=>m.uid===clash.uid),1);
+ }
+ return [];
+}
+async function runTrips(loop){
+ if(running||!visible||document.hidden||loop&&!autoDay||!readyTrips())return;
+ const {Underground:u,Game:g}=app,day=u.dayKey(),state=g.S;
+ if(loop&&day!==autoDay){stopLoop('已跨日，持续出发已关闭。');return}
+ if(u.busy()||g.inSandbox()||document.querySelector('#evt-pick.open')){
+  if(loop)scheduleTrips();else{report='队伍准备中，请稍后再试。';paintTrips()}return;
+ }
+ const token=++runToken;
+ running=true;cancelTimer();paintTrips();
+ const valid=()=>token===runToken&&visible&&!document.hidden&&state===g.S&&day===u.dayKey()&&localMode()&&!u.busy()&&!g.inSandbox();
+ let reason='',short=false,taken=0,sent=0,shards=0;
+ const lines=[],evolves=[];
+ try{
+  for(const slot of [...u.slots()]){
+   if(!valid()||hasLoan(slot)||!u.progress(slot).done)continue;
+   const reward=u.collect(slot.id);
+   if(!reward){reason='领取未完成，请在地下通道检查队伍。';break}
+   taken++;shards+=reward.loot?.shards||0;
+   for(const xp of reward.xp||[])if(xp.evolve)evolves.push(xp.evolve);
+  }
+  for(let bay=0;!reason&&valid()&&bay<u.slotsMax()&&u.left()>0;bay++){
+   if(bays.slot(bay))continue;
+   const team=pickTeam(bay);
+   if(team.length!==app.CONFIG.UNDERGROUND.TEAM){short=true;continue}
+   // Recheck the deployed party immediately before dispatch. Never auto-confirm removal.
+   if(team.some(uid=>g.S.road?.includes(uid))){reason='战斗队伍已变更，请重新配队。';break}
+   const error=u.canSend(team);
+   if(error){reason=error;break}
+   report='正在为第 '+(bay+1)+' 队准备探险…';paintTrips();
+   const floor=bays.from(bay),result=await u.send(team,bay,floor);
+   if(!result?.id){reason=result?.error||'队伍未能出发。';break}
+   if(state!==g.S)return;
+   bays.team(bay).length=0;sent++;
+   lines.push((bay+1)+' 队 · '+floor+' 层 · '+result.mons.map(m=>(m.shiny?'★':'')+bays.name(m.id)).join('、'));
+  }
+  if(token!==runToken||state!==g.S)return;
+  const left=u.left();
+  if(!left)reason='今日次数已用完。';
+  else if(short&&!sent&&!reason&&!(loop&&autoReset&&u.slots().some(slot=>!hasLoan(slot))))reason='可派遣的宝可梦不足，已保留主队。';
+  const summary=[taken?'领取 '+taken+' 队'+(shards?'（碎片 +'+shards+'）':''):'',sent?'出发 '+sent+' 队':'','剩余 '+left+' 次'].filter(Boolean).join(' · ');
+  if(taken||sent||!loop||reason||!report)report=[summary,...lines].join('\n');
+  if(reason)stopLoop(report+'\n'+reason+(loop?'循环已停止。':''));
+  else if(!taken&&!sent&&!loop)report='队伍仍在探险，暂无可领取奖励或空位。';
+  else if(!taken&&!sent&&loop&&!report.includes('等待')&&!report.includes('出发 '))report='等待队伍返程 · 剩余 '+left+' 次';
+ }catch(err){
+  console.warn('FieldDial expeditions',err);stopLoop('操作中断，已停止循环。请检查地下通道当前进度。');
+ }finally{
+  running=false;
+  if(state===g.S&&(taken||sent)){
+   app.App?.refreshHeader?.();bays.refresh();
+   for(const evolution of evolves)app.UI.proposeEvolution(evolution);
+  }
+  paintTrips();scheduleTrips();
+ }
+}
+
+function advanceTrips(next=tripFactor){
+ if(tripFactor===1&&next===1)return;
+ const game=app?.Game;
+ if(!game||game.inSandbox())return;
+ const state=game.S,now=game.time();
+ if(visible&&tripFactor>1&&state&&state===tripState&&now>stamp&&app.CONFIG.SOLO&&!app.Cloud?.eggServer&&app.TabLock?.mine()!==false){
+  for(const slot of Array.isArray(state.under?.slots)?state.under.slots:[]){
+   if(!slot||hasLoan(slot)||slot.recalled!=null||!Number.isFinite(slot.start)||!Number.isFinite(slot.end)||slot.end<=now)continue;
+   const elapsed=now-Math.max(stamp,slot.start);
+   if(elapsed<=0)continue;
+   const credit=Math.min(slot.end-now,Math.floor(elapsed*(tripFactor-1)));
+   slot.start-=credit;
+   slot.end-=credit;
+  }
+ }
+ stamp=now;tripFactor=next;tripState=next>1?state:null;
+}
+stats.tickTrips=()=>advanceTrips();
+document.addEventListener('visibilitychange',()=>{advanceTrips();visible=!document.hidden},true);
+window.addEventListener('pagehide',()=>{advanceTrips();visible=false},true);
+window.addEventListener('pageshow',()=>{advanceTrips();visible=!document.hidden},true);
+function remember(){
+ if(!profileKey)return;
+ const settings=Object.fromEntries(spec.filter(([k])=>conf[k]!==null).map(([k])=>[k,conf[k]]));
+ if(autoDay)settings.autoDay=autoDay;
+ if(autoReset)settings.autoReset=true;
+ const data=JSON.stringify(settings);
+ if(data===stored)return;
+ try{
+  if(data==='{}')localStorage.removeItem(profileKey);
+  else localStorage.setItem(profileKey,data);
+  stored=data;status(summary,true);
+ }catch{status('浏览器存储不可用，当前更改仅本次有效。')}
+}
+function selectProfile(t){
+ const next=t&&t.since?'fielddial.v1.'+String(t.since)+'.'+String(t.id??t.tag??'') : null;
+ if(next===profileKey)return;
+
+ cancelTimer();runToken++;autoDay=report="";
+ profileKey=next;stats.hasProfile=!!next;stored='{}';let prefs={},failed=false;
+ try{if(next){stored=localStorage.getItem(next)||'{}';prefs=JSON.parse(stored)||{}}}catch{failed=true}
+ for(const [k,,,opts,min=0,max=100] of spec){
+  const v=k==='dailyTrips'&&Number.isFinite(prefs[k])?Math.trunc(prefs[k]):prefs[k];
+  conf[k]=(!isSpeed(k)||opts.includes(v))&&Number.isFinite(v)&&v>=min&&v<=max?v:null;
+ }
+ autoReset=prefs.autoReset===true;
+ if(typeof prefs.autoDay==="string"&&prefs.autoDay===app?.Underground?.dayKey())autoDay=prefs.autoDay;
+ sync(false);render();scheduleTrips();
+ status(failed?'设置读取失败，本次使用原版参数。':next?summary:'请先进入角色，设置才会保存。',!!next&&!failed);
+}
+stats.profile=selectProfile;
+
+function sync(persist=true){
+ if((conf.tripPace??1)!==tripFactor)advanceTrips(conf.tripPace??1);
+ if(persist)remember();
+ for(const [k,,unit] of spec)stats[k]=conf[k]===null?null:conf[k]/(unit==='%'?100:1);
+ for(const button of view.querySelectorAll('[data-factor]'))button.classList.toggle('on',+button.dataset.factor===conf.pace);
+ if(stats.pace!==stats.lastFactor){$('#rate').hidden=$('#progress').hidden=true;stats.lastFactor=stats.pace}
+ 
+ const n=Object.values(conf).filter(x=>x!==null).length;
+ $('#mini span').textContent=conf.pace?'调节 · '+conf.pace+'×':'调节'+(n?' · '+n:'');$('#quick').hidden=!conf.pace;
+ $('#quick').textContent=conf.tripPace?'停冒险':'停止';
+ if(conf.tripPace)$('#mini span').textContent=(conf.pace?conf.pace+'× · ':'调节 · ')+'地下 '+conf.tripPace+'×';
+
+}
+sync();
+
+let active=0;
+function render(){
+ const g=groups[active];$('#help').textContent=g[1];
+ $('.tabs').innerHTML=groups.map(([name],i)=>'<button aria-selected="'+(i===active)+'">'+name+'</button>').join('');
+ [...$('.tabs').children].forEach((el,i)=>el.onclick=()=>{active=i;render()});
+ $('main').replaceChildren();
+ for(const [k,title,unit,opts,min=0,max=100] of g[2]){
+  const row=document.createElement('div'),v=conf[k];
+  row.innerHTML='<label>'+title+'<span><input type="number" inputmode="decimal" aria-label="'+title+'" placeholder="原版" min="'+min+'" max="'+max+'" step="any" value="'+(v??'')+'">'+unit+'</span></label><div class="presets"></div>';
+  const box=row.querySelector('input');if(isSpeed(k)){row.lastChild.classList.add('speeds');box.readOnly=true;box.style.width='85px'}
+  function set(num){conf[k]=num;sync();box.value=num??'';[...row.querySelectorAll('button')].forEach((b,i)=>b.classList.toggle('on',num===[null,...opts][i]))}
+  if(k==='dailyTrips'){row.lastChild.classList.add('quota');box.step='1';box.inputMode='numeric'}
+  box.onchange=()=>{const q=k==='dailyTrips'?Math.trunc(box.valueAsNumber):box.valueAsNumber;set(Number.isFinite(q)?Math.min(max,Math.max(min,q)):null)};
+  for(const x of [null,...opts]){const b=document.createElement('button');b.textContent=x===null?'原版':x+unit;b.classList.toggle('on',v===x);b.onclick=()=>set(x);row.lastChild.appendChild(b)}
+  $('main').append(row);
+ }
+ if(g[0]==='地下')mountTrips($('main'));
+}
+render();
+function pace(x){conf.pace=x;sync();render()}
+for(const button of view.querySelectorAll('[data-factor]'))button.onclick=()=>pace(conf.pace===+button.dataset.factor?null:+button.dataset.factor);
+// A game transition ends only the current batch. Native UI handles the returned
+// events once, then the next eligible frame uses the same character preference.
+const boundaries=new Set(['gift','waiting','noTeam','raidDone','raidOver','zoneDone','zoneOver','zoneShut','eliteDone','leagueEliteDone','towerEnd','legendFled','megaRaidGone','eventWon','eventClosed']);
+const readyForBatch=state=>!state.paused&&!state.pending&&(state.battle||state.nodes?.[state.node]?.type!=='gift');
+let retryAt=0;
+function pauseBatch(){last=budget=0;$('#rate').hidden=$('#progress').hidden=true}
+stats.canBatch=state=>{
+ if(!stats.local.pace||!readyForBatch(state)||performance.now()<retryAt){
+  if(last)pauseBatch();
+  return false;
+ }
+ if(retryAt){retryAt=0;status(summary,true)}
+ return true;
+};
+let since=0,last=0,budget=0,refresh=0,steps=0,prev=0,startWins=0,startCaught=0;
+function batch(game,adv,run,ms){
+ const now=performance.now(),target=stats.pace;
+ if(!last||prev!==target||now-last>400){since=last=now;steps=budget=refresh=0;prev=target;startWins=game.S.stats.wins;startCaught=game.S.stats.caught}
+ budget=Math.min(budget+(now-last)*target,ms*55);last=now;
+ let count=0;
+ while(budget>=ms&&performance.now()-now<(target===500?12:7)&&count<36){
+  const state=adv.state;
+  if(!readyForBatch(state)||!game.teamMons().length){pauseBatch();return}
+  const events=run();
+  if(!events.length){budget=0;break}
+  adv.addTime(ms);
+  steps++;count++;budget-=ms;
+  if(adv.state.pending||events.some(x=>boundaries.has(x.type))){pauseBatch();return events}
+ }
+ if(now-since>=(target===10?2800:1200)){
+  $('#rate').textContent=Math.round(steps*ms/(now-since))+'×';
+  $('#rate').hidden=false;since=now;steps=0;
+ }
+ if(now-refresh>450){
+  refresh=now;
+  const session=game.S.stats;
+  $('#progress').textContent='前台结算中 · 战斗画面暂停\n胜利 +'+(session.wins-startWins)+'  ·  捕获 +'+(session.caught-startCaught)+'  ·  '+Math.floor(game.S.money).toLocaleString()+' ₽';
+  $('#progress').hidden=false;
+ }
+}
+stats.batch=batch;
+stats.halt=()=>{
+ pauseBatch();retryAt=performance.now()+5000;
+ status('高速结算暂时中断，保留档位，5 秒后重试。');
+};
+function toggle(){const panel=$('#panel');panel.hidden=!panel.hidden;if(!panel.hidden)panel.scrollTop=0;$('#mini').setAttribute('aria-expanded',String(!panel.hidden))}
+$('#quick').onclick=()=>pace(null);
+$('#mini').onclick=$('#close').onclick=toggle;
+toggle();
+$('#reset').onclick=()=>{autoReset=false;stopLoop('');for(const [k] of spec)if(!isSpeed(k))conf[k]=null;sync();render()};
+view.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape'&&!$('#panel').hidden)toggle()});
+view.addEventListener('click',e=>e.stopPropagation());
+function status(msg,ok=false){$('#status').textContent=msg;$('#dot').style.background=$('#status').style.color=ok?'#7ce6be':'#ffca82'}
+return {stats,host,status};
+}
+function edit(src,from,to,n=1){
+ const a=src.split(from);
+ if(a.length!==n+1)throw Error('不兼容的游戏版本');
+ return a.join(to);
+}
+function tune(src){
+ const d='window.__fieldDial.';
+ const sub=(s,t,n)=>{src=edit(src,s,t.replaceAll('@',d),n)};
+// Use the game's normal step, save and rendering functions. The selected multiplier
+// is saved in the panel profile, independently of the game's own speed.
+ sub('X.load(),a.UI.syncCalm()','X.load(),@profile(X.S.trainer),a.UI.syncCalm()');
+ sub('a.Adventure.ensure();try{await Ae(15e3','@profile(X.S.trainer),a.Adventure.ensure();try{await Ae(15e3');
+ sub('SPEEDS:[1,4],SPEED_PACE:', 'SPEEDS:[1,4,'+factors.join(',')+'],SPEED_PACE:');
+ sub('!P&&!m.paused&&!m.pending&&(N()||!C(m))&&i.addTime','!@canBatch(m)&&!P&&!m.paused&&!m.pending&&(N()||!C(m))&&i.addTime');
+ sub('let Pa;try{Pa=i.step()',`let Pa;if(@canBatch(m)&&Ce.teamMons().length){
+  try{
+   M=!0;
+   Pa=@batch(Ce,i,()=>i.step(),oa.ACTION_MS);
+   Ce.S.lastTick=Ce.time();
+   if(Date.now()-ye>3000){Ce.save();ye=Date.now()}
+  }catch(problem){console.error(problem);@halt()}
+  if(!Pa){await Sa(@local.pace===500?5:28);continue}
+ }if(M&&N()){M=!1;ts();a.App.refreshHeader()}try{Pa??=i.step()`);
+ sub('Math.min(1,n.shinyRate(r.regionOf(l.chapter).key)*n.buffMult("shiny"))','(@local.shine??Math.min(1,n.shinyRate(r.regionOf(l.chapter).key)*n.buffMult("shiny")))');
+ sub('return Math.min(t.CAPTURE_MAX*Ge,ua*Ge)','const scene=X(),fight=scene.battle;return (fight?.raid?@local.raid:!fight?.roam&&!fight?.elite&&(f.legendary||f.mythical)&&(fight?.zone||fight?.event||scene.event)?@local.legend:!scene.event&&!scene.zone&&!fight?.roam&&!fight?.event&&fight?.kind==="wild"&&We==null?@local.catch:null)??Math.min(t.CAPTURE_MAX*Ge,ua*Ge)');
+ sub('prob:f?1:t.ROAMING.CATCH*n.buffMult("capture")','prob:f?1:(@local.roam??t.ROAMING.CATCH*n.buffMult("capture"))');
+ sub('gs().length?pt.EGG_MIN*6e4:0','gs().length?(@local.lay==null?pt.EGG_MIN*6e4:@local.lay*1000):0');
+ sub('hatchAt:Pe+pt.HATCH_MIN*6e4','hatchAt:Pe+(@local.hatch==null?pt.HATCH_MIN*6e4:@local.hatch*1000)',2);
+ sub('return(Ca?Math.max(Ca,Pe):Pe)*(g.bx?pt.SHINY_BERRY_MULT:1)','return @local.egg??((Ca?Math.max(Ca,Pe):Pe)*(g.bx?pt.SHINY_BERRY_MULT:1))');
+ sub('hpPower:r.BOSS.HP*Nt','hpPower:(@local.hp??1)*r.BOSS.HP*Nt');
+ sub('power:r.BOSS.POWER*Nt','power:(@local.power??1)*r.BOSS.POWER*Nt');
+ sub('prob:t.ELITE.CHROMA.CATCH','prob:@local.elite??t.ELITE.CHROMA.CATCH',2);
+ sub('Math.round(oa.RAID.CATCH*100)','Math.round((@local.raid??oa.RAID.CATCH)*100)');
+ sub('Math.round(Z.RAID.CATCH*100)','Math.round((@local.raid??Z.RAID.CATCH)*100)');
+ sub('b=h=>de(h,0)<n().SHINY','b=h=>de(h,0)<(@local.mega??n().SHINY)');
+ sub('function Ee(h,N){const C=Oa(h),_=C.gem','function Ee(h,N){if(@local.gem!=null)return @local.gem;const C=Oa(h),_=C.gem');
+ // Keep wild eligibility, colour selection, and the game's miss counter intact.
+ sub('O=me=>Math.min(1,me.rate+Math.max(0,ue(me)+2-C(me))*N.STEP)','O=me=>@local.wildGem??Math.min(1,me.rate+Math.max(0,ue(me)+2-C(me))*N.STEP)');
+ // Clear only successfully returned party members, after rewards and before persistence.
+ sub('a.FriendLend?.under(ys);return t.save(),{floor:Rs,from:lt.from','a.FriendLend?.under(ys);@onTripReturn($a,lt.mons);return t.save(),{floor:Rs,from:lt.from');
+ // The local daily limit does not change the number of trips already sent.
+ sub('Be=()=>r().PER_BOUGHT.reduce((Je,$a,lt)=>Je+(lt<Xe()?$a:0),r().PER_DAY),Ne=()=>r().PER_BOUGHT[Xe()]??0',
+     'fieldDaily=()=>@local.dailyTrips,Be=()=>fieldDaily()??r().PER_BOUGHT.reduce((Je,$a,lt)=>Je+(lt<Xe()?$a:0),r().PER_DAY),Ne=()=>fieldDaily()!=null?0:r().PER_BOUGHT[Xe()]??0');
+ sub('a.Underground=function(){const t=a.Game,','a.Underground=function(){@bindTrips(a);const t=a.Game,');
+ sub('function Ga(Je,$a=t.time()){const lt=Je.recalled??$a','function Ga(Je,$a=t.time()){@tickTrips();const lt=Je.recalled??$a');
+ sub('function ee(g){if(!(ja||et||La||a.TabLock?.mine()===!1)){gt=Date.now()', 'function ee(g){if(!(ja||et||La||a.TabLock?.mine()===!1)){@tickTrips();gt=Date.now()');
+ sub('a.Screens.underground={render:_t','@tripBays({slot:Y,team:ne,from:Be,name:id=>E.DEX[id]?.name||String(id),refresh:()=>{if(de())_t()}});a.Screens.underground={render:_t');
+ sub('xe.querySelector(".ug").dataset.tab=re','@tripMount(xe.querySelector(".ug-pg-exp")),xe.querySelector(".ug").dataset.tab=re');
+ sub('for(const Rs of Object.values(a.Screens))Rs.init?.();','for(const Rs of Object.values(a.Screens))Rs.init?.();@tripReady();');
+ return src;
+}
+// Only the exact release named above is supported. Unknown builds load unchanged.
+const proto=Node.prototype, saved=Object.getOwnPropertyDescriptor(proto,'appendChild');
+if(!saved?.writable||document.querySelector('script[src*="/bundle/app."]')){
+ note('调节未启动。请检查油猴是否在页面加载前运行，然后刷新。');return;
+}
+const append=saved.value;
+function restore(){
+ if(proto.appendChild===insert)Object.defineProperty(proto,'appendChild',saved);
+ clearTimeout(timer);
+}
+async function load(parent,tag){
+ let ui,objectURL;
+ try{
+  const response=await fetch(srcURL,{cache:'force-cache',redirect:'error',signal:typeof AbortSignal.timeout==='function'?AbortSignal.timeout(18000):undefined});
+  if(!response.ok)throw Error('游戏主文件暂时不可用');
+  const bytes=await response.arrayBuffer();
+  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+  if(digest!==build)throw Error('游戏版本发生变化');
+  const body=tune(new TextDecoder().decode(bytes));
+  ui=makePanel();
+  Object.defineProperty(window,'__fieldDial',{value:ui.stats,configurable:true});
+  objectURL=URL.createObjectURL(new Blob([body],{type:'text/javascript'}));
+ }catch(err){
+  ui?.host.remove();note('调节未启动，沿用官网版本。'+err.message);
+  append.call(parent,tag);return;
+ }
+ const replacement=document.createElement('script');
+ replacement.async=false;
+ replacement.onload=()=>{
+  URL.revokeObjectURL(objectURL);
+  if(!ui.stats.hasProfile)ui.status('请先进入角色，设置才会保存。');
+  tag.dispatchEvent(new Event('load'));
+ };
+ replacement.onerror=()=>{
+  URL.revokeObjectURL(objectURL);ui.host.remove();delete window.__fieldDial;
+  note('浏览器无法加载调节器，已回到原版。');
+  append.call(parent,tag);
+ };
+ replacement.src=objectURL;
+ append.call(parent,replacement);
+}
+function insert(node){
+ if(this===document.head&&node instanceof HTMLScriptElement&&node.src.startsWith(location.origin+'/bundle/app.')){
+  restore();
+  if(node.src===srcURL&&document.body&&!node.integrity){
+   void load(this,node);return node;
+  }
+  note('调节器仅适配 v0.6.312，本次运行官网原版。');
+ }
+ return append.call(this,node);
+}
+const timer=setTimeout(restore,30000);
+proto.appendChild=insert;
+})();
