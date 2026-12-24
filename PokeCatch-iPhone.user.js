@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poke'Catch · 冒险调节器 · 触屏版
 // @namespace    fielddial.pokecatch
-// @version      1.9.9
+// @version      1.9.10
 // @updateURL    https://raw.githubusercontent.com/rexyizhouhu/PokeCatch-Updates/master/PokeCatch-iPhone.meta.js
 // @downloadURL  https://raw.githubusercontent.com/rexyizhouhu/PokeCatch-Updates/master/PokeCatch-iPhone.user.js
 // @description  野外最高 1000×、地下探险进度最高 10000×。支持捕获、孵蛋、团战、超级石掉落和地下自动配队。仅适配 v0.6.32。野外和地下倍速按角色记忆，重开页面、团战或神兽捕获后继续。
@@ -14,7 +14,7 @@
 (()=>{
 'use strict';
 if(window.top!==window||location.origin!=='https://pokecatch-online.app'||location.pathname!=='/'||'__fieldDial' in window)return;
-const build='a209244c0ee7265284ae49e44d7bfd1a301a923fc2432ec23890ff89291ccbf5';
+const build='84d26a2ecc717f1928f64b7470f8b66652a7e8346cae6fb7f8c07fb768cbfe40';
 const srcURL=location.origin+'/bundle/app.'+build.slice(0,10)+'.js';
 function note(msg){
  const el=document.createElement('div');
@@ -490,13 +490,13 @@ function tune(src){
  sub('SPEEDS:[1,4],SPEED_PACE:', 'SPEEDS:[1,4,'+factors.join(',')+'],SPEED_PACE:');
  sub('!w&&!m.paused&&!m.pending&&(W()||!z(m))&&i.addTime','!@canBatch(m)&&!w&&!m.paused&&!m.pending&&(W()||!z(m))&&i.addTime');
  sub('function go(){const l=ja();','function go(){const l=@fieldReady(o.S.adv)?o.S.adv:ja();');
- sub('function qr(l){const b=ja();','function qr(l){const b=@fieldReady(o.S.adv)?o.S.adv:ja();');
- sub('let va;try{va=i.step()',`let va;if(@canBatch(m)&&qe.teamMons().length){
+ sub('function Rr(l){const b=ja();','function Rr(l){const b=@fieldReady(o.S.adv)?o.S.adv:ja();');
+ sub('let va;try{va=i.step()',`let va;if(@canBatch(m)&&Re.teamMons().length){
   try{
    S=!0;
-   va=@batch(qe,i,()=>i.step(),ia.ACTION_MS);
-   qe.S.lastTick=qe.time();
-   if(Date.now()-Ie>3000){qe.save();Ie=Date.now()}
+   va=@batch(Re,i,()=>i.step(),ia.ACTION_MS);
+   Re.S.lastTick=Re.time();
+   if(Date.now()-Ie>3000){Re.save();Ie=Date.now()}
   }catch(problem){console.error(problem);@halt()}
   if(!va){await Ma(@local.pace>=1000?1:@local.pace===500?5:28);continue}
  }if(S&&W()){S=!1;rs();a.App.refreshHeader()}try{va??=i.step()`);
@@ -512,19 +512,19 @@ function tune(src){
  sub('Math.round(ia.RAID.CATCH*100)','Math.round((@local.raid??ia.RAID.CATCH)*100)');
  sub('Math.round(V.RAID.CATCH*100)','Math.round((@local.raid??V.RAID.CATCH)*100)');
  sub('y=f=>ce(f,0)<o().SHINY','y=f=>ce(f,0)<(@local.mega??o().SHINY)');
- sub('function fe(f,W){const z=Da(f),Y=z.gem','function fe(f,W){if(@local.gem!=null)return @local.gem;const z=Da(f),Y=z.gem');
+ sub('function he(f,W){const z=Da(f),Y=z.gem','function he(f,W){if(@local.gem!=null)return @local.gem;const z=Da(f),Y=z.gem');
  // Keep wild eligibility, colour selection, and the game's miss counter intact.
- sub('A=be=>Math.min(1,be.rate+Math.max(0,we(be)+2-z(be))*W.STEP)','A=be=>@local.wildGem??Math.min(1,be.rate+Math.max(0,we(be)+2-z(be))*W.STEP)');
+ sub('A=we=>Math.min(1,we.rate+Math.max(0,Se(we)+2-z(we))*W.STEP)','A=we=>@local.wildGem??Math.min(1,we.rate+Math.max(0,Se(we)+2-z(we))*W.STEP)');
  // Clear only successfully returned party members, after rewards and before persistence.
- sub('a.FriendLend?.under(us);return t.save(),{floor:$s,from:La.from','a.FriendLend?.under(us);@onTripReturn(ga,La.mons);return t.save(),{floor:$s,from:La.from');
+ sub('a.FriendLend?.under(us);return t.save(),{floor:$s,from:Ta.from','a.FriendLend?.under(us);@onTripReturn(ga,Ta.mons);return t.save(),{floor:$s,from:Ta.from');
  // The local daily limit does not change the number of trips already sent.
- sub('sa=()=>r().PER_BOUGHT.reduce((We,ga,La)=>We+(La<Xe()?ga:0),r().PER_DAY),Te=()=>r().PER_BOUGHT[Xe()]??0',
-     'fieldDaily=()=>@local.dailyTrips,sa=()=>fieldDaily()??r().PER_BOUGHT.reduce((We,ga,La)=>We+(La<Xe()?ga:0),r().PER_DAY),Te=()=>fieldDaily()!=null?0:r().PER_BOUGHT[Xe()]??0');
+ sub('sa=()=>r().PER_BOUGHT.reduce((We,ga,Ta)=>We+(Ta<Xe()?ga:0),r().PER_DAY),Te=()=>r().PER_BOUGHT[Xe()]??0',
+     'fieldDaily=()=>@local.dailyTrips,sa=()=>fieldDaily()??r().PER_BOUGHT.reduce((We,ga,Ta)=>We+(Ta<Xe()?ga:0),r().PER_DAY),Te=()=>fieldDaily()!=null?0:r().PER_BOUGHT[Xe()]??0');
  sub('a.Underground=function(){const t=a.Game,','a.Underground=function(){@bindTrips(a);const t=a.Game,');
- sub('function _a(We,ga=t.time()){const La=We.recalled??ga','function _a(We,ga=t.time()){@tickTrips();const La=We.recalled??ga');
- sub('function J(h){if(!(Na||Fa||Ta||a.TabLock?.mine()===!1)){ct=Date.now()', 'function J(h){if(!(Na||Fa||Ta||a.TabLock?.mine()===!1)){@tickTrips();ct=Date.now()');
+ sub('function _a(We,ga=t.time()){const Ta=We.recalled??ga','function _a(We,ga=t.time()){@tickTrips();const Ta=We.recalled??ga');
+ sub('function J(h){if(!(Na||Ga||Aa||a.TabLock?.mine()===!1)){ct=Date.now()', 'function J(h){if(!(Na||Ga||Aa||a.TabLock?.mine()===!1)){@tickTrips();ct=Date.now()');
  sub('a.Screens.underground={render:Ht','@tripBays({slot:H,team:Q,from:sa,name:id=>E.DEX[id]?.name||String(id),refresh:()=>{if(ce())Ht()}});a.Screens.underground={render:Ht');
- sub('Se.querySelector(".ug").dataset.tab=se','@tripMount(Se.querySelector(".ug-pg-exp")),Se.querySelector(".ug").dataset.tab=se');
+ sub('Pe.querySelector(".ug").dataset.tab=se','@tripMount(Pe.querySelector(".ug-pg-exp")),Pe.querySelector(".ug").dataset.tab=se');
  sub('for(const $s of Object.values(a.Screens))$s.init?.();','for(const $s of Object.values(a.Screens))$s.init?.();@tripReady();');
  return src;
 }
