@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         Poke'Catch · 冒险调节器
 // @namespace    fielddial.pokecatch
-// @version      1.9.5
+// @version      1.9.6
 // @updateURL    https://raw.githubusercontent.com/rexyizhouhu/PokeCatch-Updates/master/PokeCatch-FieldDial.meta.js
 // @downloadURL  https://raw.githubusercontent.com/rexyizhouhu/PokeCatch-Updates/master/PokeCatch-FieldDial.user.js
-// @description  单人冒险倍速、野外、神兽、培育屋、团战、超级石掉落和地下通道配队、循环、归队自动重置、独立倍速和次数调节。仅适配 v0.6.313。野外和地下倍速按角色记忆，重开页面、团战或神兽捕获后继续。
+// @description  野外最高 1500×、地下探险进度最高 10000×。支持捕获、孵蛋、团战、超级石掉落和地下自动配队。仅适配 v0.6.313。野外和地下倍速按角色记忆，重开页面、团战或神兽捕获后继续。
 // @match        https://pokecatch-online.app/*
 // @run-at       document-start
 // @grant        none
@@ -23,7 +23,7 @@ function note(msg){
  (document.body||document.documentElement).append(el);
  setTimeout(()=>el.remove(),13000);
 }
-const factors=[10,30,50,100,300,500];
+const factors=[10,30,50,100,300,500,1000,1500];
 function makePanel(){
  const host=document.createElement('div');host.id='field-dial-root';
  document.body.append(host);
@@ -40,7 +40,7 @@ button{cursor:pointer;padding:6px 12px;font-weight:600}button:hover{background:#
 #shifts{display:flex;gap:3px;padding:3px;border-radius:12px;background:#131c29}#shifts button{font-size:12px;padding:6px 8px}
 .presets button{min-width:0;padding-inline:3px!important;font-variant-numeric:tabular-nums}
 .presets.speeds{gap:3px}.presets.speeds button{padding-inline:0!important;white-space:nowrap}
-@media(max-width:360px){#shifts button{padding-inline:2px!important}.presets.speeds{display:grid;grid-template-columns:repeat(3,1fr)}.speeds button:first-child:nth-last-child(7){grid-column:1/-1}}
+
 @media(max-width:490px){#rate{display:none}#mini{padding:6px;font-size:12px}#shifts button{font-size:11px;padding:5px 4px}}
 #panel{position:absolute;bottom:48px;right:0;width:min(342px,calc(100vw - 24px));background:#131c29;border:1px solid #344255;border-radius:17px;box-shadow:0 14px 60px #0008;overflow:auto;max-height:calc(100dvh - 85px);overscroll-behavior:contain;padding:17px}
 header,footer,label,.tabs{display:flex;align-items:center;justify-content:space-between;gap:6px}
@@ -57,12 +57,24 @@ footer{border-top:1px solid #2c394b;padding-top:12px;margin-top:12px}
 #reset{font-size:12px}#help{display:block;line-height:1.7}
 .tabs{gap:2px}.tabs button{white-space:nowrap;min-width:0;padding-inline:2px}
 @media(max-width:360px){.tabs button{font-size:12px}}
+#panel .presets.speeds{display:grid;grid-auto-flow:row;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+#panel .presets.speeds button{padding-inline:0!important;min-width:0;white-space:nowrap;font-variant-numeric:tabular-nums}
+.speeds button:first-child:nth-last-child(9){grid-column:1/-1}
+.speeds button:first-child:nth-last-child(10)~button:nth-last-child(-n+2){grid-column:span 2}
+#measured{display:block;color:#89f1cf;font-variant-numeric:tabular-nums}
+@media(max-width:770px){
+ #shifts{display:grid;grid-template-columns:repeat(4,1fr)}
+ #shifts button{padding-inline:3px}
+ #panel,#progress{bottom:76px}
+ #panel{max-height:calc(100dvh - 100px)}
+}
+@media(max-width:445px){#shifts{display:none}}
 </style>
 <div id="progress" role="status" hidden></div>
 <section id="panel">
 <header><h2>冒险调节器</h2><small>v0.6.313 · 官网存档</small></header>
 <p id="status" role="status">正在启动…</p>
-<nav class="tabs"></nav>
+<small id="measured" hidden></small><nav class="tabs"></nav>
 <main></main><small id="help"></small>
 <footer><button id="reset">重置其他设置</button><button id="close">收起面板</button></footer>
 <p>改动可能随官网自动同步。重置保留两项倍速，不能撤销已产生的进度。</p>
@@ -70,8 +82,8 @@ footer{border-top:1px solid #2c394b;padding-top:12px;margin-top:12px}
 <div style="display:flex;align-items:center;gap:4px"><span id="rate" hidden style="font-size:12px;background:#131c29;border-radius:8px;padding:5px"></span><div id="shifts">${factors.map(n=>'<button data-factor="'+n+'">'+n+'×</button>').join('')}</div><button id="mini" aria-expanded="true"><i id="dot"></i><span>调节</span></button></div>`;
 const $=s=>view.querySelector(s);
 const groups=[
- ['野外','高速档在前台分批结算，暂停战斗画面。实际倍速取决于设备性能。再点当前快捷档或选「原版」退出。只改普通野外的新遭遇和实际投球，不改变捕获筛选、背包容量或重复转糖规则。',[
- ['pace','高速结算','×',factors,10,500],
+ ['野外','高速档在前台分批结算，暂停战斗画面。高速档显示近期实测值，实际速度受设备和战斗内容影响。再点当前快捷档或选「原版」退出。只改普通野外的新遭遇和实际投球，不改变捕获筛选、背包容量或重复转糖规则。',[
+ ['pace','高速结算','×',factors,10,1500],
  ['catch','投球成功率','%',[0,50,90,100]],
  ['shine','野外闪光率','%',[0,1,10,100]]]],
  ['神兽','传说区域或活动中的普通神兽投球（如洛奇亚）用第一项。游走神兽（如雷公）用第二项。设置的是最终概率，选「原版」恢复树果加成。游走时有大师球仍会优先消耗并必中。闪光团战请到「团战」调整。',[
@@ -90,9 +102,9 @@ const groups=[
  ['mega','首领闪光率','%',[0,10,50,100]],
  ['gem','团战超级石掉落率','%',[0,10,50,100]],
  ['wildGem','野外超级石掉落率','%',[0,10,50,100]]]],
- ['地下','开启自动重置后，已归队的宝可梦可再次出发，每队仍消耗 1 次。持续领取会按守护者配队，保留主队、参战成员和起始层。借用成员不自动配队或重置，含借用成员的队伍不加速，请手动领取。后台暂停循环。',[
+ ['地下','开启自动重置后，已归队的宝可梦可再次出发，每队仍消耗 1 次。持续领取会按守护者配队，保留主队、参战成员和起始层。借用成员不自动配队或重置，含借用成员的队伍不加速，请手动领取。后台暂停循环。倍速只影响探险进度，领取和配队仍需时间。',[
  ['dailyTrips','每日探险上限','次',[30,50,100,300,500,99999],10,99999],
- ['tripPace','探险倍速','×',[10,50,100,300,500],10,500]]]
+ ['tripPace','探险倍速','×',[10,50,100,300,500,1000,2000,5000,10000],10,10000]]]
 ];
 const conf=Object.create(null),spec=groups.flatMap(g=>g[2]);
 for(const [k] of spec)conf[k]=null;
@@ -353,7 +365,11 @@ function sync(persist=true){
  if(persist)remember();
  for(const [k,,unit] of spec)stats[k]=conf[k]===null?null:conf[k]/(unit==='%'?100:1);
  for(const button of view.querySelectorAll('[data-factor]'))button.classList.toggle('on',+button.dataset.factor===conf.pace);
- if(stats.pace!==stats.lastFactor){$('#rate').hidden=$('#progress').hidden=true;stats.lastFactor=stats.pace}
+ if(stats.pace!==stats.lastFactor){
+  $('#rate').hidden=$('#progress').hidden=$('#measured').hidden=true;
+  $('#rate').textContent='';stats.lastFactor=stats.pace;
+  if(stats.pace>=1000){$('#measured').hidden=false;$('#measured').textContent='野外目标 '+stats.pace+'×  ·  等待前台结算'}
+ }
  
  const n=Object.values(conf).filter(x=>x!==null).length;
  $('#mini span').textContent=conf.tripPace?'地下 '+conf.tripPace+'×':'调节'+(n?' · '+n:'');
@@ -387,7 +403,7 @@ for(const button of view.querySelectorAll('[data-factor]'))button.onclick=()=>pa
 const boundaries=new Set(['gift','waiting','noTeam','raidDone','raidOver','zoneDone','zoneOver','zoneShut','eliteDone','leagueEliteDone','towerEnd','legendFled','megaRaidGone','eventWon','eventClosed']);
 const readyForBatch=state=>!state.paused&&!state.pending&&(state.battle||state.nodes?.[state.node]?.type!=='gift');
 let retryAt=0;
-function pauseBatch(){last=budget=0;$('#rate').hidden=$('#progress').hidden=true}
+function pauseBatch(){last=budget=0;$('#rate').hidden=$('#progress').hidden=$('#measured').hidden=true}
 stats.canBatch=state=>{
  if(!stats.local.pace||!readyForBatch(state)||performance.now()<retryAt){
   if(last)pauseBatch();
@@ -400,20 +416,26 @@ let since=0,last=0,budget=0,refresh=0,steps=0,prev=0,startWins=0,startCaught=0;
 function batch(game,adv,run,ms){
  const now=performance.now(),target=stats.pace;
  if(!last||prev!==target||now-last>400){since=last=now;steps=budget=refresh=0;prev=target;startWins=game.S.stats.wins;startCaught=game.S.stats.caught}
+ // Limit backlog after a long frame. Yield between short bursts so the stop button stays usable.
+ const high=target>=1000;
  budget=Math.min(budget+(now-last)*target,ms*55);last=now;
+ const slice=high?10:12;
  let count=0;
- while(budget>=ms&&performance.now()-now<12&&count<36){
-  const state=adv.state;
-  if(!readyForBatch(state)||!game.teamMons().length){pauseBatch();return}
+ while(budget>=ms&&performance.now()-now<slice&&count<36){
+  const state=game.S.adv;
+  if(!state||!readyForBatch(state)){pauseBatch();return}
   const events=run();
   if(!events.length){budget=0;break}
   adv.addTime(ms);
   steps++;count++;budget-=ms;
-  if(adv.state.pending||events.some(x=>boundaries.has(x.type))){pauseBatch();return events}
+  if(game.S.adv?.pending||events.some(x=>boundaries.has(x.type))){pauseBatch();return events}
  }
  if(now-since>=(target===10?2800:1200)){
   $('#rate').textContent=Math.round(steps*ms/(now-since))+'×';
-  $('#rate').hidden=false;since=now;steps=0;
+  $('#rate').hidden=false;
+  $('#measured').textContent='野外目标 '+target+'×  ·  近期实测 '+$('#rate').textContent;
+  $('#measured').hidden=target<1000;
+  since=now;steps=0;
  }
  if(now-refresh>450){
   refresh=now;
@@ -422,7 +444,14 @@ function batch(game,adv,run,ms){
   $('#progress').hidden=false;
  }
 }
-stats.batch=batch;
+// The outer game loop has already initialized the chapter. Within this
+// synchronous burst only, reuse it for ordinary field steps and time reads.
+let field=null,chapter=-1;
+stats.fieldReady=s=>s===field&&s!=null&&s.chapter===chapter&&s.nodes?.length&&!s.event&&!s.zone&&!s.tower&&!s.league&&!s.pending;
+stats.batch=(game,adv,run,ms)=>{
+ if(stats.pace>=1000){field=game.S.adv;chapter=field?.chapter}
+ try{return batch(game,adv,run,ms)}finally{field=null;chapter=-1}
+};
 stats.halt=()=>{
  pauseBatch();retryAt=performance.now()+5000;
  status('高速结算暂时中断，保留档位，5 秒后重试。');
@@ -450,6 +479,8 @@ function tune(src){
  sub('a.Adventure.ensure();try{await Le(15e3','@profile(H.S.trainer),a.Adventure.ensure();try{await Le(15e3');
  sub('SPEEDS:[1,4],SPEED_PACE:', 'SPEEDS:[1,4,'+factors.join(',')+'],SPEED_PACE:');
  sub('!E&&!f.paused&&!f.pending&&(Z()||!w(f))&&i.addTime','!@canBatch(f)&&!E&&!f.paused&&!f.pending&&(Z()||!w(f))&&i.addTime');
+ sub('function Bn(){const l=La();','function Bn(){const l=@fieldReady(n.S.adv)?n.S.adv:La();');
+ sub('function mr(l){const b=La();','function mr(l){const b=@fieldReady(n.S.adv)?n.S.adv:La();');
  sub('let va;try{va=i.step()',`let va;if(@canBatch(f)&&$e.teamMons().length){
   try{
    S=!0;
@@ -457,7 +488,7 @@ function tune(src){
    $e.S.lastTick=$e.time();
    if(Date.now()-ke>3000){$e.save();ke=Date.now()}
   }catch(problem){console.error(problem);@halt()}
-  if(!va){await wa(12);continue}
+  if(!va){await wa(@local.pace>=1000?1:12);continue}
  }if(S&&Z()){S=!1;as();a.App.refreshHeader()}try{va??=i.step()`);
  sub('Math.min(1,n.shinyRate(r.regionOf(l.chapter).key)*n.buffMult("shiny"))','(@local.shine??Math.min(1,n.shinyRate(r.regionOf(l.chapter).key)*n.buffMult("shiny")))');
  sub('return Math.min(t.CAPTURE_MAX*_e,ca*_e)','const scene=H(),fight=scene.battle;return (fight?.raid?@local.raid:!fight?.roam&&!fight?.elite&&(b.legendary||b.mythical)&&(fight?.zone||fight?.event||scene.event)?@local.legend:!scene.event&&!scene.zone&&!fight?.roam&&!fight?.event&&fight?.kind==="wild"&&ea==null?@local.catch:null)??Math.min(t.CAPTURE_MAX*_e,ca*_e)');
