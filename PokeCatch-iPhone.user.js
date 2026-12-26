@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         Poke'Catch · 冒险调节器 · 触屏版
 // @namespace    fielddial.pokecatch
-// @version      1.9.16
+// @version      1.9.17
 // @updateURL    https://raw.githubusercontent.com/rexyizhouhu/PokeCatch-Updates/master/PokeCatch-iPhone.meta.js
 // @downloadURL  https://raw.githubusercontent.com/rexyizhouhu/PokeCatch-Updates/master/PokeCatch-iPhone.user.js
-// @description  野外最高 1000×、地下探险进度最高 10000×。支持捕获、孵蛋、团战、超级石掉落和地下自动配队。仅适配 v0.6.332。野外和地下倍速按角色记忆，重开页面、团战或神兽捕获后继续。
+// @description  野外最高 1000×、地下探险进度最高 10000×。支持捕获、孵蛋、团战、超级石掉落和地下自动配队。仅适配 v0.6.34。野外和地下倍速按角色记忆，重开页面、团战或神兽捕获后继续。
 // @match        https://pokecatch-online.app/*
 // @run-at       document-start
 // @grant        GM_addElement
@@ -16,7 +16,7 @@
 'use strict';
 const page=typeof unsafeWindow==='undefined'?window:unsafeWindow;
 if(page.top!==page||location.origin!=='https://pokecatch-online.app'||location.pathname!=='/'||'__fieldDial' in page)return;
-const build='c66a5bfb2905558a9461b7262ca97c0689b6693031aa5c8d346c11de140b5734';
+const build='dcec7d513cc8e3afb8e151cc4789b906e0697693f03aaa607b09e25ece2aa7db';
 const srcURL=location.origin+'/bundle/app.'+build.slice(0,10)+'.js';
 function note(msg){
  const el=document.createElement('div');
@@ -85,7 +85,7 @@ header button{min-width:58px}#panel input{font-size:16px;width:96px}
 <p id="status" role="status">正在启动…</p>
 <small id="measured" hidden></small><nav class="tabs"></nav>
 <main></main><small id="help"></small>
-<footer><button id="reset">重置其他设置</button><small>官网 v0.6.332</small></footer>
+<footer><button id="reset">重置其他设置</button><small>官网 v0.6.34</small></footer>
 <p>改动可能随官网自动同步。重置保留两项倍速，不能撤销已产生的进度。</p>
 </section>
 <div style="display:flex;align-items:center;gap:4px"><span id="rate" hidden style="font-size:12px;background:#131c29;border-radius:8px;padding:5px"></span><div id="shifts">${factors.map(n=>'<button data-factor="'+n+'">'+n+'×</button>').join('')}</div><button id="quick" hidden>停止</button><button id="mini" aria-expanded="true"><i id="dot"></i><span>调节</span></button></div>`;
@@ -488,46 +488,46 @@ function tune(src){
 // Use the game's normal step, save and rendering functions. The selected multiplier
 // is saved in the panel profile, independently of the game's own speed.
  sub('F.load(),t.UI.syncCalm()','F.load(),@profile(F.S.trainer),t.UI.syncCalm()');
- sub('try{t.Adventure.ensure()}catch(It)','@profile(F.S.trainer);try{t.Adventure.ensure()}catch(It)');
+ sub('try{t.Adventure.ensure()}catch(ta)','@profile(F.S.trainer);try{t.Adventure.ensure()}catch(ta)');
  sub('SPEEDS:[1,4],SPEED_PACE:', 'SPEEDS:[1,4,'+factors.join(',')+'],SPEED_PACE:');
- sub('!M&&!y.paused&&!y.pending&&(I()||!U(y))&&it.addTime','!@canBatch(y)&&!M&&!y.paused&&!y.pending&&(I()||!U(y))&&it.addTime');
- sub('function Ro(){const l=Ot();','function Ro(){const l=@fieldReady(n.S.adv)?n.S.adv:Ot();');
- sub('function Gr(l){const k=Ot();','function Gr(l){const k=@fieldReady(n.S.adv)?n.S.adv:Ot();');
- sub('let na;try{na=it.step()',`let na;if(@canBatch(y)&&he.teamMons().length){
+ sub('!x&&!i.paused&&!i.pending&&(pe()||!ue(i))&&ot.addTime','!@canBatch(i)&&!x&&!i.paused&&!i.pending&&(pe()||!ue(i))&&ot.addTime');
+ sub('function mo(){const c=Et();','function mo(){const c=@fieldReady(n.S.adv)?n.S.adv:Et();');
+ sub('function _r(c){const k=Et();','function _r(c){const k=@fieldReady(n.S.adv)?n.S.adv:Et();');
+ sub('let Ye;try{Ye=ot.step()',`let Ye;if(@canBatch(i)&&ke.teamMons().length){
   try{
-   z=!0;
-   na=@batch(he,it,()=>it.step(),B.ACTION_MS);
-   he.S.lastTick=he.time();
-   if(Date.now()-Q>3000){he.save();Q=Date.now()}
+   _=!0;
+   Ye=@batch(ke,ot,()=>ot.step(),G.ACTION_MS);
+   ke.S.lastTick=ke.time();
+   if(Date.now()-Q>3000){ke.save();Q=Date.now()}
   }catch(problem){console.error(problem);@halt()}
-  if(!na){await vt(@local.pace>=1000?1:@local.pace===500?5:28);continue}
- }if(z&&I()){z=!1;d();t.App.refreshHeader()}try{na??=it.step()`);
- sub('Math.min(1,n.shinyRate(r.regionOf(l.chapter).key)*n.buffMult("shiny"))','(@local.shine??Math.min(1,n.shinyRate(r.regionOf(l.chapter).key)*n.buffMult("shiny")))');
- sub('return Math.min(a.CAPTURE_MAX*ze,ot*ze)','const scene=F(),fight=scene.battle;return (fight?.raid?@local.raid:!fight?.roam&&!fight?.elite&&(k.legendary||k.mythical)&&(fight?.zone||fight?.event||scene.event)?@local.legend:!scene.event&&!scene.zone&&!fight?.roam&&!fight?.event&&fight?.kind==="wild"&&Ye==null?@local.catch:null)??Math.min(a.CAPTURE_MAX*ze,ot*ze)');
- sub('prob:k?1:a.ROAMING.CATCH*n.buffMult("capture")','prob:k?1:(@local.roam??a.ROAMING.CATCH*n.buffMult("capture"))');
- sub('vn().length?Ne.EGG_MIN*6e4:0','vn().length?(@local.lay==null?Ne.EGG_MIN*6e4:@local.lay*1000):0');
- sub('hatchAt:Ee+Ne.HATCH_MIN*6e4','hatchAt:Ee+(@local.hatch==null?Ne.HATCH_MIN*6e4:@local.hatch*1000)',2);
- sub('return(gt?Math.max(gt,Ee):Ee)*(h.bx?Ne.SHINY_BERRY_MULT:1)','return @local.egg??((gt?Math.max(gt,Ee):Ee)*(h.bx?Ne.SHINY_BERRY_MULT:1))');
+  if(!Ye){await et(@local.pace>=1000?1:@local.pace===500?5:28);continue}
+ }if(_&&pe()){_=!1;As();t.App.refreshHeader()}try{Ye??=ot.step()`);
+ sub('Math.min(1,n.shinyRate(r.regionOf(c.chapter).key)*n.buffMult("shiny"))','(@local.shine??Math.min(1,n.shinyRate(r.regionOf(c.chapter).key)*n.buffMult("shiny")))');
+ sub('return Math.min(s.CAPTURE_MAX*ze,at*ze)','const scene=F(),fight=scene.battle;return (fight?.raid?@local.raid:!fight?.roam&&!fight?.elite&&(k.legendary||k.mythical)&&(fight?.zone||fight?.event||scene.event)?@local.legend:!scene.event&&!scene.zone&&!fight?.roam&&!fight?.event&&fight?.kind==="wild"&&He==null?@local.catch:null)??Math.min(s.CAPTURE_MAX*ze,at*ze)');
+ sub('prob:k?1:s.ROAMING.CATCH*n.buffMult("capture")','prob:k?1:(@local.roam??s.ROAMING.CATCH*n.buffMult("capture"))');
+ sub('Wn().length?me.EGG_MIN*6e4:0','Wn().length?(@local.lay==null?me.EGG_MIN*6e4:@local.lay*1000):0');
+ sub('hatchAt:xe+me.HATCH_MIN*6e4','hatchAt:xe+(@local.hatch==null?me.HATCH_MIN*6e4:@local.hatch*1000)',2);
+ sub('return(dt?Math.max(dt,xe):xe)*(m.bx?me.SHINY_BERRY_MULT:1)','return @local.egg??((dt?Math.max(dt,xe):xe)*(m.bx?me.SHINY_BERRY_MULT:1))');
  sub('hpPower:r.BOSS.HP*xt','hpPower:(@local.hp??1)*r.BOSS.HP*xt');
  sub('power:r.BOSS.POWER*xt','power:(@local.power??1)*r.BOSS.POWER*xt');
- sub('prob:a.ELITE.CHROMA.CATCH','prob:@local.elite??a.ELITE.CHROMA.CATCH',2);
- sub('Math.round(B.RAID.CATCH*100)','Math.round((@local.raid??B.RAID.CATCH)*100)');
+ sub('prob:s.ELITE.CHROMA.CATCH','prob:@local.elite??s.ELITE.CHROMA.CATCH',2);
  sub('Math.round(G.RAID.CATCH*100)','Math.round((@local.raid??G.RAID.CATCH)*100)');
- sub('Q=b=>Be(b,0)<n().SHINY','Q=b=>Be(b,0)<(@local.mega??n().SHINY)');
- sub('function ce(b,X){const ge=Z(b),ee=ge.gem','function ce(b,X){if(@local.gem!=null)return @local.gem;const ge=Z(b),ee=ge.gem');
+ sub('Math.round(H.RAID.CATCH*100)','Math.round((@local.raid??H.RAID.CATCH)*100)');
+ sub('Q=D=>je(D,0)<n().SHINY','Q=D=>je(D,0)<(@local.mega??n().SHINY)');
+ sub('function se(D,ie){const Pe=te(D),ge=Pe.gem','function se(D,ie){if(@local.gem!=null)return @local.gem;const Pe=te(D),ge=Pe.gem');
  // Keep wild eligibility, colour selection, and the game's miss counter intact.
- sub('X=je=>Math.min(1,je.rate+Math.max(0,b(je)+2-U(je))*I.STEP)','X=je=>@local.wildGem??Math.min(1,je.rate+Math.max(0,b(je)+2-U(je))*I.STEP)');
+ sub('ie=De=>Math.min(1,De.rate+Math.max(0,D(De)+2-ue(De))*pe.STEP)','ie=De=>@local.wildGem??Math.min(1,De.rate+Math.max(0,D(De)+2-ue(De))*pe.STEP)');
  // Clear only successfully returned party members, after rewards and before persistence.
- sub('t.FriendLend?.under(Ht);return a.save(),{floor:Os,from:Sa.from','t.FriendLend?.under(Ht);@onTripReturn(ra,Sa.mons);return a.save(),{floor:Os,from:Sa.from');
+ sub('t.FriendLend?.under(ia);return s.save(),{floor:Ps,from:ga.from','t.FriendLend?.under(ia);@onTripReturn(la,ga.mons);return s.save(),{floor:Ps,from:ga.from');
  // The local daily limit does not change the number of trips already sent.
- sub('Je=()=>r().PER_BOUGHT.reduce((st,ra,Sa)=>st+(Sa<Pe()?ra:0),r().PER_DAY),Ie=()=>r().PER_BOUGHT[Pe()]??0',
-     'fieldDaily=()=>@local.dailyTrips,Je=()=>fieldDaily()??r().PER_BOUGHT.reduce((st,ra,Sa)=>st+(Sa<Pe()?ra:0),r().PER_DAY),Ie=()=>fieldDaily()!=null?0:r().PER_BOUGHT[Pe()]??0');
- sub('t.Underground=function(){const a=t.Game,','t.Underground=function(){@bindTrips(t);const a=t.Game,');
- sub('function qt(st,ra=a.time()){const Sa=st.recalled??ra','function qt(st,ra=a.time()){@tickTrips();const Sa=st.recalled??ra');
- sub('t.TabLock?.mine()===!1||(I(),t.FriendLend?.keep(),t.Cloud?.touch(h?.idle===!0)','t.TabLock?.mine()===!1||(@tickTrips(),I(),t.FriendLend?.keep(),t.Cloud?.touch(h?.idle===!0)');
- sub('t.Screens.underground={render:Ya','@tripBays({slot:_,team:c,from:Je,name:id=>S.DEX[id]?.name||String(id),refresh:()=>{if(pe())Ya()}});t.Screens.underground={render:Ya');
- sub('Re.querySelector(".ug").dataset.tab=Ae','@tripMount(Re.querySelector(".ug-pg-exp")),Re.querySelector(".ug").dataset.tab=Ae');
- sub('for(const It of Object.values(t.Screens))It.init?.();','for(const It of Object.values(t.Screens))It.init?.();@tripReady();');
+ sub('Ze=()=>r().PER_BOUGHT.reduce((ut,la,ga)=>ut+(ga<$e()?la:0),r().PER_DAY),Re=()=>r().PER_BOUGHT[$e()]??0',
+     'fieldDaily=()=>@local.dailyTrips,Ze=()=>fieldDaily()??r().PER_BOUGHT.reduce((ut,la,ga)=>ut+(ga<$e()?la:0),r().PER_DAY),Re=()=>fieldDaily()!=null?0:r().PER_BOUGHT[$e()]??0');
+ sub('t.Underground=function(){const s=t.Game,','t.Underground=function(){@bindTrips(t);const s=t.Game,');
+ sub('function Kt(ut,la=s.time()){const ga=ut.recalled??la','function Kt(ut,la=s.time()){@tickTrips();const ga=ut.recalled??la');
+ sub('t.TabLock?.mine()===!1||(ue(),t.FriendLend?.keep(),t.Cloud?.touch(m?.idle===!0)','t.TabLock?.mine()===!1||(@tickTrips(),ue(),t.FriendLend?.keep(),t.Cloud?.touch(m?.idle===!0)');
+ sub('t.Screens.underground={render:Ha','@tripBays({slot:X,team:p,from:Ze,name:id=>E.DEX[id]?.name||String(id),refresh:()=>{if(le())Ha()}});t.Screens.underground={render:Ha');
+ sub('Me.querySelector(".ug").dataset.tab=Se','@tripMount(Me.querySelector(".ug-pg-exp")),Me.querySelector(".ug").dataset.tab=Se');
+ sub('for(const ta of Object.values(t.Screens))ta.init?.();','for(const ta of Object.values(t.Screens))ta.init?.();@tripReady();');
  return src;
 }
 // Only the exact release named above is supported. Unknown builds load unchanged.
@@ -585,7 +585,7 @@ function insert(node){
   if(node.src===srcURL&&document.body&&!node.integrity){
    void load(this,node);return node;
   }
-  note('当前游戏文件与调节器不匹配。仅适配 v0.6.332（'+build.slice(0,10)+'），本次运行官网原版。请检查脚本更新。');
+  note('当前游戏文件与调节器不匹配。仅适配 v0.6.34（'+build.slice(0,10)+'），本次运行官网原版。请检查脚本更新。');
  }
  return append.call(this,node);
 }
