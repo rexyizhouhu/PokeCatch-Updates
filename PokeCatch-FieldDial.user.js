@@ -1,19 +1,21 @@
 // ==UserScript==
 // @name         Poke'Catch · 冒险调节器
 // @namespace    fielddial.pokecatch
-// @version      1.9.15
+// @version      1.9.16
 // @updateURL    https://raw.githubusercontent.com/rexyizhouhu/PokeCatch-Updates/master/PokeCatch-FieldDial.meta.js
 // @downloadURL  https://raw.githubusercontent.com/rexyizhouhu/PokeCatch-Updates/master/PokeCatch-FieldDial.user.js
 // @description  野外最高 1500×、地下探险进度最高 10000×。支持捕获、孵蛋、团战、超级石掉落和地下自动配队。仅适配 v0.6.332。野外和地下倍速按角色记忆，重开页面、团战或神兽捕获后继续。
 // @match        https://pokecatch-online.app/*
 // @run-at       document-start
-// @grant        none
+// @grant        GM_addElement
+// @grant        unsafeWindow
 // @sandbox      raw
 // @noframes
 // ==/UserScript==
 (()=>{
 'use strict';
-if(window.top!==window||location.origin!=='https://pokecatch-online.app'||location.pathname!=='/'||'__fieldDial' in window)return;
+const page=typeof unsafeWindow==='undefined'?window:unsafeWindow;
+if(page.top!==page||location.origin!=='https://pokecatch-online.app'||location.pathname!=='/'||'__fieldDial' in page)return;
 const build='c66a5bfb2905558a9461b7262ca97c0689b6693031aa5c8d346c11de140b5734';
 const srcURL=location.origin+'/bundle/app.'+build.slice(0,10)+'.js';
 function note(msg){
@@ -529,8 +531,16 @@ function restore(){
  clearTimeout(timer);
 }
 async function load(parent,tag){
- let ui,objectURL;
+ let ui,el;
+ const failed=msg=>{
+  el?.remove?.();
+  ui?.host.remove();
+  if(ui&&page.__fieldDial===ui.stats)delete page.__fieldDial;
+  note('调节未启动，沿用官网版本。'+msg);
+  append.call(parent,tag);
+ };
  try{
+  if(typeof GM_addElement!=='function')return failed('请使用 Tampermonkey 并允许 GM_addElement。');
   const response=await fetch(srcURL,{cache:'force-cache',redirect:'error',signal:AbortSignal.timeout(18000)});
   if(!response.ok)throw Error('游戏主文件暂时不可用');
   const bytes=await response.arrayBuffer();
@@ -538,26 +548,26 @@ async function load(parent,tag){
   if(digest!==build)throw Error('游戏版本发生变化');
   const body=tune(new TextDecoder().decode(bytes));
   ui=makePanel();
-  Object.defineProperty(window,'__fieldDial',{value:ui.stats,configurable:true});
-  objectURL=URL.createObjectURL(new Blob([body],{type:'text/javascript'}));
+  Object.defineProperty(page,'__fieldDial',{value:ui.stats,configurable:true});
+  // Only this exact, locally verified release can reach the manager. No remote entry point.
+  const textContent="if(window.__fieldDial?.pending){window.__fieldDial.pending=false;\n"+body+"\nwindow.__fieldDial.loaded=true;\n}";
+  ui.stats.pending=true;
+  el=await GM_addElement(parent,'script',{textContent});
+  if(ui.stats.pending&&el)await new Promise(resolve=>setTimeout(resolve,150));
  }catch(err){
-  ui?.host.remove();note('调节未启动，沿用官网版本。'+err.message);
-  append.call(parent,tag);return;
+  if(!ui||ui.stats.pending!==false)return failed(err.message);
  }
- const replacement=document.createElement('script');
- replacement.async=false;
- replacement.onload=()=>{
-  URL.revokeObjectURL(objectURL);
-  if(!ui.stats.hasProfile)ui.status('请先进入角色，设置才会保存。');
-  tag.dispatchEvent(new Event('load'));
- };
- replacement.onerror=()=>{
-  URL.revokeObjectURL(objectURL);ui.host.remove();delete window.__fieldDial;
-  note('浏览器无法加载调节器，已回到原版。');
-  append.call(parent,tag);
- };
- replacement.src=objectURL;
- append.call(parent,replacement);
+ if(ui.stats.pending){
+  ui.stats.pending=false;
+  return failed('Tampermonkey 未能启动脚本，请检查扩展权限。');
+ }
+ el?.remove?.();
+ if(!ui.stats.loaded){
+  note('调节器初始化失败，请停用脚本并刷新。');
+  tag.dispatchEvent(new Event('error'));return;
+ }
+ if(!ui.stats.hasProfile)ui.status('请先进入角色，设置才会保存。');
+ tag.dispatchEvent(new Event('load'));
 }
 function insert(node){
  if(this===document.head&&node instanceof HTMLScriptElement&&node.src.startsWith(location.origin+'/bundle/app.')){
