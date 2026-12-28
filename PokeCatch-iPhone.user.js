@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         Poke'Catch · 冒险调节器 · 触屏版
 // @namespace    fielddial.pokecatch
-// @version      1.9.20
+// @version      1.9.21
 // @updateURL    https://raw.githubusercontent.com/rexyizhouhu/PokeCatch-Updates/master/PokeCatch-iPhone.meta.js
 // @downloadURL  https://raw.githubusercontent.com/rexyizhouhu/PokeCatch-Updates/master/PokeCatch-iPhone.user.js
-// @description  野外最高 1000×、地下探险进度最高 10000×。支持捕获、孵蛋、团战、超级石掉落和地下自动配队。仅适配 v0.6.35。野外和地下倍速按角色记忆，重开页面、团战或神兽捕获后继续。
+// @description  野外最高 7000×、地下探险进度最高 10000×。支持捕获、孵蛋、团战、超级石掉落和地下自动配队。仅适配 v0.6.35。野外和地下倍速按角色记忆，重开页面、团战或神兽捕获后继续。
 // @match        https://pokecatch-online.app/*
 // @run-at       document-start
 // @grant        GM_addElement
@@ -25,7 +25,7 @@ function note(msg){
  (document.body||document.documentElement).append(el);
  setTimeout(()=>el.remove(),13000);
 }
-const factors=[10,30,50,100,300,500,1000];
+const factors=[10,30,50,100,300,500,1000,1500,2000,3000,5000,7000];
 function makePanel(){
  const host=document.createElement('div');host.id='field-dial-root';
  document.body.append(host);
@@ -74,7 +74,7 @@ header button{min-width:58px}#panel input{font-size:16px;width:96px}
 @media(max-width:360px){.tabs button{font-size:12px}}
 #panel .presets.speeds{display:grid;grid-auto-flow:row;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
 #panel .presets.speeds button{padding-inline:0!important;min-width:0;white-space:nowrap;font-variant-numeric:tabular-nums}
-.speeds button:first-child:nth-last-child(9){grid-column:1/-1}
+.speeds button:first-child:nth-last-child(4n+1){grid-column:1/-1}
 .speeds button:first-child:nth-last-child(10)~button:nth-last-child(-n+2){grid-column:span 2}
 #measured{display:block;color:#89f1cf;font-variant-numeric:tabular-nums}
 
@@ -92,7 +92,7 @@ header button{min-width:58px}#panel input{font-size:16px;width:96px}
 const $=s=>view.querySelector(s);
 const groups=[
  ['野外','高速档在前台分批结算，暂停战斗画面。高速档显示近期实测值，实际速度受设备和战斗内容影响。收起后点「停止」即可退出。只改普通野外的新遭遇和实际投球，不改变捕获筛选、背包容量或重复转糖规则。',[
- ['pace','高速结算','×',factors,10,1000],
+ ['pace','高速结算','×',factors,10,factors[factors.length-1]],
  ['catch','投球成功率','%',[0,50,90,100]],
  ['shine','野外闪光率','%',[0,1,10,100]]]],
  ['神兽','传说区域或活动中的普通神兽投球（如洛奇亚）用第一项。游走神兽（如雷公）用第二项。设置的是最终概率，选「原版」恢复树果加成和符合条件的传说区域累积捕获加成。游走时有大师球仍会优先消耗并必中。闪光团战请到「团战」调整。',[
@@ -429,10 +429,10 @@ function batch(game,adv,run,ms){
  if(!last||prev!==target||now-last>400){since=last=now;steps=budget=refresh=0;prev=target;startWins=game.S.stats.wins;startCaught=game.S.stats.caught}
  // Limit backlog after a long frame. Yield between short bursts so the stop button stays usable.
  const high=target>=1000;
- budget=Math.min(budget+(now-last)*target,ms*55);last=now;
+ budget=Math.min(budget+(now-last)*target,ms*(target>=2000?110:55));last=now;
  const slice=high?8:(target===500?12:7);
  let count=0;
- while(budget>=ms&&performance.now()-now<slice&&count<36){
+ while(budget>=ms&&performance.now()-now<slice&&count<(target>=2000?80:36)){
   const state=game.S.adv;
   if(!state||!readyForBatch(state)){pauseBatch();return}
   const events=run();
