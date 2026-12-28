@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         Poke'Catch · 冒险调节器 · 触屏版
 // @namespace    fielddial.pokecatch
-// @version      1.9.22
+// @version      1.9.23
 // @updateURL    https://raw.githubusercontent.com/rexyizhouhu/PokeCatch-Updates/master/PokeCatch-iPhone.meta.js
 // @downloadURL  https://raw.githubusercontent.com/rexyizhouhu/PokeCatch-Updates/master/PokeCatch-iPhone.user.js
-// @description  支持自动最高。野外固定档最高 7000×、地下固定档最高 25000×。支持捕获、孵蛋、团战、超级石掉落和地下自动配队。仅适配 v0.6.351。野外和地下倍速按角色记忆，重开页面、团战或神兽捕获后继续。
+// @description  支持自动最高、当前队伍自动升阶。野外固定档最高 7000×、地下固定档最高 25000×。支持捕获、孵蛋、团战、超级石掉落和地下自动配队。仅适配 v0.6.351。野外和地下倍速按角色记忆，重开页面、团战或神兽捕获后继续。
 // @match        https://pokecatch-online.app/*
 // @run-at       document-start
 // @grant        GM_addElement
@@ -77,6 +77,13 @@ header button{min-width:58px}#panel input{font-size:16px;width:96px}
 .speeds button:first-child:nth-last-child(9){grid-column:1/-1}
 [data-meter]{display:block;color:#89f1cf;margin-top:5px;font-variant-numeric:tabular-nums}
 .speeds button:last-child{font-size:12px}
+.rank-options{border-top:1px solid #344255;margin-top:14px;padding-top:12px}
+#team-rank{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;padding:7px 11px}
+#team-rank span{text-align:left}#team-rank span small{font-size:12px;font-weight:400;margin-top:1px;color:#c5d5e3}
+#team-rank b{font-size:12px;color:#bfcbdd}
+#team-rank[aria-checked=true]{background:#143d37;border-color:#32776b}
+#team-rank[aria-checked=true] b,#rank-result{color:#89f1cf}
+.rank-options small{display:block;line-height:1.55;margin-top:6px;white-space:pre-line;overflow-wrap:anywhere}
 #measured{display:block;color:#89f1cf;font-variant-numeric:tabular-nums}
 
 </style>
@@ -242,6 +249,72 @@ function toggleTripReset(){
  paintTrips();
  if(ids.length)bays.refresh();
 }
+// Use the game's active party and its stock-first payment split. Never mutate
+// inventory, rank or XP directly. Recompute every payment after the previous save.
+let autoRank=false,rankTimer=0,rankMessage='';
+const profileOf=t=>t?.since?'fielddial.v1.'+String(t.since)+'.'+String(t.id??t.tag??''):null;
+function paintRanks(){
+ const button=$('#team-rank');
+ if(!button)return;
+ button.setAttribute('aria-checked',String(autoRank));
+ button.disabled=!profileKey;
+ button.querySelector('b').textContent=autoRank?'已开启':'已关闭';
+ const message=$('#rank-result');
+ message.hidden=!rankMessage;
+ if(message.textContent!==rankMessage)message.textContent=rankMessage;
+}
+function mountRanks(){
+ const section=document.createElement('section');
+ section.className='rank-options';
+ section.innerHTML='<button type="button" id="team-rank" role="switch" aria-label="当前队伍自动升阶" aria-describedby="rank-help"><span>当前队伍自动升阶<small>消耗宝石 · 100 级 → 5 级</small></span><b></b></button><small id="rank-help">只检查出战队员，优先用库存最多的适用宝石，不足时混用。</small><small id="rank-result" role="status"></small>';
+ $('main').append(section);
+ $('#team-rank').onclick=()=>{
+  if(!profileKey)return;
+  autoRank=!autoRank;
+  rankMessage=autoRank?'等待检查当前队伍…':'';
+  remember();paintRanks();scheduleRanks();
+ };
+ paintRanks();
+}
+function scheduleRanks(){
+ clearTimeout(rankTimer);
+ if(autoRank&&entered&&profileKey&&visible&&!document.hidden)rankTimer=setTimeout(checkRanks,1000);
+}
+function checkRanks(){
+ try{
+  if(!autoRank||!entered||!profileKey||!visible||document.hidden||!localMode()||running)return;
+  const {Game:g,Underground:u,CONFIG:cfg}=app;
+  if(g.inSandbox()||profileOf(g.S?.trainer)!==profileKey||u.busy()||
+     document.querySelector('.rk-modal,.rk-fx,#evt-pick.open'))return;
+  const results=[];
+  let short=false;
+  for(const mon of g.teamMons()){
+   if(!mon||borrowed(mon)||mon.level<cfg.MAX_LEVEL||(mon.rank||0)>=cfg.UNDERGROUND.RANK_MAX)continue;
+   if(!g.S.mons.includes(mon)||g.getMon(mon.uid)!==mon)continue;
+   const info=u.rankOf(mon);
+   if(info.why){if(info.have<info.need)short=true;continue}
+   const payment=u.rankSplit(mon);
+   if(!payment)continue;
+   const result=u.rankUp(mon.uid,payment);
+   if(!result)continue;
+   const cost=Object.entries(result.pay).map(([key,n])=>u.gemName(key)+' ×'+n).join('、');
+   results.push((g.DEX[mon.id]?.name||'队员')+' → '+result.rank+' 阶 · '+cost);
+  }
+  if(results.length){
+   rankMessage=results.join('\n');
+   app.App.refresh();
+   app.Screens.adventure?.refreshTeam?.();
+  }else if(short)rankMessage='可用宝石不足，等待补充。';
+  else if(!rankMessage||rankMessage.startsWith('等待')||rankMessage.startsWith('可用宝石'))rankMessage='正在检测，暂无可升阶队员。';
+  paintRanks();
+ }catch(error){
+  autoRank=false;rankMessage='自动升阶已暂停，请检查队伍和宝石库存。';
+  remember();paintRanks();console.warn('FieldDial team rank',error);
+ }finally{scheduleRanks()}
+}
+document.addEventListener('visibilitychange',scheduleRanks);
+window.addEventListener('pageshow',scheduleRanks);
+window.addEventListener('pagehide',()=>clearTimeout(rankTimer));
 function cancelTimer(){clearTimeout(cycleTimer);cycleTimer=0}
 function stopLoop(msg){
  cancelTimer();runToken++;
@@ -277,7 +350,7 @@ function readyTrips(){
 }
 stats.tripBays=api=>{bays=api};
 stats.tripMount=mountTrips;
-stats.tripReady=()=>{entered=true;paintTrips();scheduleTrips()};
+stats.tripReady=()=>{entered=true;paintTrips();scheduleTrips();scheduleRanks()};
 document.addEventListener('visibilitychange',scheduleTrips);
 window.addEventListener('pageshow',scheduleTrips);
 window.addEventListener('pagehide',cancelTimer);
@@ -402,6 +475,7 @@ window.addEventListener('pageshow',()=>{advanceTrips();visible=!document.hidden}
 function remember(){
  if(!profileKey)return;
  const settings=Object.fromEntries(spec.filter(([k])=>conf[k]!==null).map(([k])=>[k,conf[k]]));
+ if(autoRank)settings.autoRank=true;
  if(autoDay)settings.autoDay=autoDay;
  if(autoReset)settings.autoReset=true;
  const data=JSON.stringify(settings);
@@ -413,7 +487,7 @@ function remember(){
  }catch{status('浏览器存储不可用，当前更改仅本次有效。')}
 }
 function selectProfile(t){
- const next=t&&t.since?'fielddial.v1.'+String(t.since)+'.'+String(t.id??t.tag??'') : null;
+ const next=profileOf(t);
  if(next===profileKey)return;
 
  cancelTimer();runToken++;autoDay=report="";
@@ -426,9 +500,10 @@ function selectProfile(t){
   const legacy=k==='pace'?[1000,1500,2000,3000,5000]:k==='tripPace'?[1000,2000,5000,10000]:[];
   conf[k]=isSpeed(k)&&v===AUTO?AUTO:(!isSpeed(k)||opts.includes(v)||legacy.includes(v))&&Number.isFinite(v)&&v>=min&&v<=max?v:null;
  }
+ autoRank=prefs.autoRank===true;rankMessage='';
  autoReset=prefs.autoReset===true;
  if(typeof prefs.autoDay==="string"&&prefs.autoDay===app?.Underground?.dayKey())autoDay=prefs.autoDay;
- sync(false);render();scheduleTrips();
+ sync(false);render();scheduleTrips();scheduleRanks();
  status(failed?'设置读取失败，本次使用原版参数。':next?summary:'请先进入角色，设置才会保存。',!!next&&!failed);
 }
 stats.profile=selectProfile;
@@ -475,6 +550,7 @@ function render(){
    row.append(meter);showRate(k);
   }
  }
+ if(g[0]==='野外')mountRanks();
  if(g[0]==='地下')mountTrips($('main'));
 }
 render();
@@ -513,7 +589,7 @@ function batch(game,adv,run,ms){
  // Limit backlog after a long frame. Yield between short bursts so the stop button stays usable.
  const high=target>=1000;
  budget=Math.min(budget+(now-last)*target,ms*(target>=2000?110:55));last=now;
- const slice=high?8:(target===500?12:7);
+ const slice=target>=7000?12:high?8:(target===500?12:7);
  let count=0;
  while(budget>=ms&&performance.now()-now<slice&&count<(target>=2000?80:36)){
   const state=game.S.adv;
@@ -559,7 +635,7 @@ function toggle(){const panel=$('#panel');panel.hidden=!panel.hidden;if(!panel.h
 $('#quick').onclick=()=>pace(null);
 $('#mini').onclick=$('#close').onclick=toggle;
 toggle();
-$('#reset').onclick=()=>{autoReset=false;stopLoop('');for(const [k] of spec)if(!isSpeed(k))conf[k]=null;sync();render()};
+$('#reset').onclick=()=>{autoRank=false;rankMessage='';scheduleRanks();autoReset=false;stopLoop('');for(const [k] of spec)if(!isSpeed(k))conf[k]=null;sync();render()};
 view.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape'&&!$('#panel').hidden)toggle()});
 view.addEventListener('click',e=>e.stopPropagation());
 function status(msg,ok=false){$('#status').textContent=msg;$('#dot').style.background=$('#status').style.color=ok?'#7ce6be':'#ffca82'}
