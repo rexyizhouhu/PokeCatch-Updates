@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         Poke'Catch · 冒险调节器 · 触屏版
 // @namespace    fielddial.pokecatch
-// @version      1.9.28
+// @version      1.9.29
 // @updateURL    https://raw.githubusercontent.com/rexyizhouhu/PokeCatch-Updates/master/PokeCatch-iPhone.meta.js
 // @downloadURL  https://raw.githubusercontent.com/rexyizhouhu/PokeCatch-Updates/master/PokeCatch-iPhone.user.js
-// @description  支持自动最高、当前队伍自动升阶、满阶满级自动换入闪光。野外固定档最高 7000×、地下固定档最高 25000×。支持捕获、孵蛋、团战、超级石掉落和地下自动配队。仅适配 v0.6.354。野外和地下倍速按角色记忆，重开页面、团战或神兽捕获后继续。
+// @description  支持自动补齐闪光、自动最高、当前队伍自动升阶、满阶满级自动换入闪光。野外固定档最高 7000×、地下固定档最高 25000×。支持捕获、孵蛋、团战、超级石掉落和地下自动配队。仅适配 v0.6.354。野外和地下倍速按角色记忆，重开页面、团战或神兽捕获后继续。
 // @match        https://pokecatch-online.app/*
 // @run-at       document-start
 // @grant        GM_addElement
@@ -82,7 +82,7 @@ header button{min-width:58px}#panel input{font-size:16px;width:96px}
 .rank-options button span{text-align:left}.rank-options button span small{font-size:12px;font-weight:400;margin-top:1px;color:#c5d5e3}
 .rank-options button b{font-size:12px;color:#bfcbdd}
 .rank-options button[aria-checked=true]{background:#143d37;border-color:#32776b}
-.rank-options button[aria-checked=true] b,#rank-result,#rotate-result{color:#89f1cf}
+.rank-options button[aria-checked=true] b,#rank-result,#rotate-result,#breed-result{color:#89f1cf}
 .rank-options small{display:block;line-height:1.55;margin-top:6px;white-space:pre-line;overflow-wrap:anywhere}
 #measured{display:block;color:#89f1cf;font-variant-numeric:tabular-nums}
 
@@ -251,6 +251,270 @@ function toggleTripReset(){
 }
 // Use the game's active party and its stock-first payment split. Never mutate
 // inventory, rank or XP directly. Recompute every payment after the previous save.
+function protectedBreeders(g){
+ const s=g.S;
+ return new Set([...s.team,...(s.road||[]),...g.plannedTeam(),...(s.link?.stash?.team||[])]);
+}
+// Plan a complete path to a missing form before spending an item. Use the
+// current level cap, XP curve and the game's own eligibility checks.
+function candyPlan(g,m,goal,stock){
+ const items=[];
+ if(goal<=m.level)return {items,after:m,stock};
+ if(goal>g.capFor(m)||g.capped(m))return null;
+ const left={...stock},copy={...m};
+ let need=-copy.xp;
+ for(let n=m.level;n<goal;n++)need+=g.xpForNext(n,m);
+ const sizes=Object.keys(app.CONFIG.EXP_CANDIES).map(key=>({key,xp:g.expCandyXp(key)}))
+  .filter(x=>x.xp>0&&left[x.key]>0).sort((a,b)=>a.xp-b.xp);
+ while(copy.level<goal){
+  if(g.capped(copy))return null;
+  const available=sizes.filter(x=>left[x.key]>0);
+  const candy=available.filter(x=>x.xp<=need).pop()||available[0];
+  const key=candy?.key||'rare-candy';
+  if(!(left[key]>0))return null;
+  if(candy){g.gainXp(copy,candy.xp);need-=candy.xp}
+  else g.levelUp(copy);
+  items.push(key);left[key]--;
+ }
+ return {items,after:copy,stock:left};
+}
+function evolutionPlan(g,mon,owned,stock,seen=new Set()){
+ if(seen.has(mon.id)||g.rankOf(mon)||g.bagOk(mon))return null;
+ const visited=new Set(seen).add(mon.id),mega=app.Mega;
+ const moves=[];
+ for(const evo of g.levelEvolutions({...mon,level:g.capFor(mon)})){
+  moves.push({to:evo.to,level:evo.level});
+ }
+ for(const evo of g.itemEvolutions(mon)){
+  if((stock[evo.item]??g.itemCount(evo.item))>0)moves.push({to:evo.to,item:evo.item});
+ }
+ if(mega?.open())for(const gem of mega.gemsFor(mon.id)){
+  if(mega.ready(gem.key,true)&&!mega.why(mon,gem.key,true))moves.push({to:gem.mega,gem:gem.key});
+ }
+ moves.sort((a,b)=>Number(owned.has(a.to))-Number(owned.has(b.to))||
+  Number(!!a.gem)-Number(!!b.gem)||(a.level||0)-(b.level||0));
+ for(const move of moves){
+  if(!g.DEX[move.to]||visited.has(move.to))continue;
+  const plan=candyPlan(g,mon,move.level||mon.level,stock);
+  if(!plan)continue;
+  const first={...move,items:plan.items};
+  if(!owned.has(move.to))return [first];
+  if(move.gem)continue;
+  const remaining={...plan.stock};
+  if(move.item)remaining[move.item]=(remaining[move.item]??g.itemCount(move.item))-1;
+  const tail=evolutionPlan(g,{...plan.after,id:move.to},owned,remaining,visited);
+  if(tail)return [first,...tail];
+ }
+ return null;
+}
+function fillEvolution(g,pen){
+ const protectedIds=protectedBreeders(g),groups=new Map(),candidates=[];
+ for(const ids of [...(g.S.teamSets?.list||[]),...Object.values(g.S.eventTeams||{})])
+  if(Array.isArray(ids))for(const uid of ids)protectedIds.add(uid);
+ const inPen=new Set(pen.mons.map(x=>x.mon.uid));
+ for(const m of g.ownedMons()){
+  if(!m?.shiny||borrowed(m))continue;
+  const side=g.groupOf(m.reg);
+  if(!groups.has(side))groups.set(side,new Map());
+  const counts=groups.get(side);
+  counts.set(m.id,(counts.get(m.id)||0)+1);
+  if(!protectedIds.has(m.uid)&&!m.fav&&!g.rankOf(m)&&
+     (inPen.has(m.uid)||g.getMon(m.uid)===m))candidates.push({m,counts});
+ }
+ const stock=Object.fromEntries([...Object.keys(app.CONFIG.EXP_CANDIES),'rare-candy'].map(k=>[k,g.itemCount(k)]));
+ const shinyPC=candidates.filter(({m,counts})=>counts.get(m.id)>1);
+ shinyPC.sort((a,b)=>Number(inPen.has(a.m.uid))-Number(inPen.has(b.m.uid))||b.m.level-a.m.level);
+ const choice=g.evoScan(()=>{
+  for(const {m,counts} of shinyPC){
+   const path=evolutionPlan(g,m,counts,stock);
+   if(path)return {m,path};
+  }
+ });
+ if(!choice)return '';
+ const {m,path}=choice;
+ if(inPen.has(m.uid)&&!g.fromPension(m.uid)?.mon)return '';
+ const start=m.id;
+ for(const step of path){
+  if(g.getMon(m.uid)!==m||!m.shiny||g.rankOf(m)||g.bagOk(m))break;
+  if(step.gem){
+   const mega=app.Mega;
+   if(!mega.open()||!mega.ready(step.gem,true)||mega.why(m,step.gem,true)||!mega.evolve(step.gem,true,m.uid))break;
+  }else if(step.item){
+   if(!g.itemEvolutions(m).some(e=>e.item===step.item&&e.to===step.to)||!g.useItem(m.uid,step.item,step.to))break;
+  }else{
+   if(step.items.length){
+    g.holdSave(true);
+    try{
+     for(const item of step.items){
+      if(m.level>=step.level||!g.useItem(m.uid,item))break;
+     }
+    }finally{g.holdSave(false);g.save()}
+   }
+   if(!g.levelEvolutions(m).some(e=>e.to===step.to)||!g.evolveMon(m.uid,step.to))break;
+  }
+  if(m.id!==step.to)break;
+ }
+ return m.id===start?'':'闪光进化 · '+g.DEX[start].name+' → '+g.DEX[m.id].name;
+}
+// The game chooses the actual egg, its form and the shiny roll. Only plan
+// parents whose expected offspring can still join this region's shiny family.
+let breedOn=false,breedBusy=false,breedTimer=0,breedToken=0,breedScan=0;
+let breedStatus='',breedLast='';
+function paintBreed(){
+ const button=$('#auto-breed');
+ if(!button)return;
+ button.disabled=!profileKey;
+ button.setAttribute('aria-checked',String(breedOn));
+ button.querySelector('b').textContent=breedOn?'已开启':'已关闭';
+ const line=$('#breed-result'),message=[breedStatus,breedLast].filter(Boolean).join('\n');
+ line.hidden=!message;
+ if(line.textContent!==message)line.textContent=message;
+}
+function mountBreed(){
+ const section=document.createElement('section');
+ section.className='rank-options';
+ section.innerHTML='<button type="button" id="auto-breed" role="switch" aria-label="自动补齐闪光" aria-describedby="breed-help"><span>自动补齐闪光<small>自动寄养、领取和进化</small></span><b></b></button><small id="breed-help">接管已解锁的寄养位并领取到期蛋。用库存糖果、进化道具和闪光超级石进化重复闪光，保留每种形态最后一只。不自动购买。</small><small id="breed-result" role="status"></small>';
+ $('main').append(section);
+ $('#auto-breed').onclick=()=>{
+  if(!profileKey)return;
+  resetBreed(!breedOn);remember();paintBreed();
+ };
+ paintBreed();
+}
+function scheduleBreed(){
+ clearTimeout(breedTimer);
+ if(breedOn&&profileKey&&entered&&visible&&!document.hidden&&!breedBusy)breedTimer=setTimeout(checkBreed,1000);
+}
+function resetBreed(on){
+ breedOn=on;breedToken++;breedScan=0;breedLast='';
+ breedStatus=on?'等待检查寄养屋…':'';
+ scheduleBreed();
+}
+function planBreed(g,pen,capacity){
+ const cfg=app.CONFIG.PENSION,forms=app.FORMS;
+ const reserved=protectedBreeders(g);
+ const residents=new Set(pen.mons.map(slot=>slot.mon.uid));
+ const available=g.pcMons().filter(m=>!reserved.has(m.uid)&&!borrowed(m));
+ const ditto=g.pensionDitto()||available.find(m=>m.id===g.DITTO);
+ if(!ditto)return {why:'需要一只不在队伍中的百变怪。'};
+ const groups=new Map(),targets=new Map();
+ for(const m of [...pen.mons.map(slot=>slot.mon),...available]){
+  if(m.id===g.DITTO||borrowed(m)||!g.canLay(m))continue;
+  const egg=cfg.LAYS?.[m.id]??forms?.eggOf?.(m.id)??g.famHead(m.id);
+  const id=forms?.hatchForm?.(egg)??egg;
+  if(!g.DEX[id]||cfg.SHINY_LOCK?.includes(egg)||cfg.SHINY_LOCK?.includes(id))continue;
+  const reg=forms?.regionOf?.(id)||g.regOf(m),group=g.groupOf(reg);
+  if(!groups.has(group)){
+   const families=new Map();
+   for(const shiny of g.famPool(reg,true)){
+    const key=g.famRoot(shiny.id);
+    if(!families.has(key))families.set(key,[]);
+    families.get(key).push(shiny);
+   }
+   groups.set(group,families);
+  }
+  const family=g.famRoot(id),key=group+'/'+id;
+  if(!targets.has(key)){
+   const owned=groups.get(group).get(family)||[];
+   const have=owned.some(x=>x.id===id);
+   const one=cfg.ONE_ONLY?.includes(id)||Object.values(cfg.LAYS||{}).includes(id);
+   const left=Math.min(g.famFree(id,owned),one?(have?0:1):Infinity);
+   targets.set(key,{id,reg,familyKey:group+'/'+family,left,have,missing:!owned.length,parents:[]});
+  }
+  targets.get(key).parents.push(m);
+ }
+ const rows=[...targets.values()].filter(x=>x.left>0);
+ for(const row of rows)row.parents.sort((a,b)=>Number(!!b.shiny)-Number(!!a.shiny)||Number(residents.has(b.uid))-Number(residents.has(a.uid)));
+ rows.sort((a,b)=>Number(b.missing)-Number(a.missing)||Number(a.have)-Number(b.have)||
+  Number(residents.has(b.parents[0].uid))-Number(residents.has(a.parents[0].uid))||a.id-b.id);
+ const picks=[],families=new Set(),singles=new Set();
+ for(const row of rows){
+  if(picks.length>=capacity-1)break;
+  if(families.has(row.familyKey)||g.isDup({id:row.id,reg:row.reg,shiny:true},row.reg))continue;
+  const mon=row.parents.find(m=>!singles.has(g.singleOf(m.id)));
+  if(!mon)continue;
+  const single=g.singleOf(mon.id);
+  if(single)singles.add(single);
+  families.add(row.familyKey);picks.push({mon,id:row.id,left:row.left});
+ }
+ return {ditto,picks,reserved};
+}
+function arrangeBreed(g,pen,changed){
+ const capacity=g.penOpen('slots');
+ if(capacity<2)return '至少需要 2 个已解锁的寄养位。';
+ const plan=planBreed(g,pen,capacity);
+ if(plan.why)return plan.why;
+ const {ditto,picks,reserved}=plan;
+ const wanted=new Set([ditto.uid,...picks.map(x=>x.mon.uid)]);
+ const movable=m=>m.id!==g.DITTO&&!borrowed(m)&&!wanted.has(m.uid);
+ for(const m of (picks.length?[ditto,...picks.map(x=>x.mon)]:[])){
+  if(pen.mons.some(x=>x.mon.uid===m.uid))continue;
+  if(reserved.has(m.uid)||g.getMon(m.uid)!==m||borrowed(m))continue;
+  const single=g.singleOf(m.id);
+  const conflict=single&&pen.mons.find(x=>g.singleOf(x.mon.id)===single);
+  if(conflict&&!movable(conflict.mon))continue;
+  const out=conflict||(pen.mons.length>=capacity&&pen.mons.find(x=>movable(x.mon)));
+  if(!out&&pen.mons.length>=capacity)continue;
+  const result=out?g.swapPension(m.uid,out.mon.uid):g.toPension(m.uid);
+  if(!result?.mon)return result?.error||'寄养暂不可用。';
+  changed();
+ }
+ for(const {mon} of [...pen.mons]){
+  if(!movable(mon)||!g.canLay(mon))continue;
+  const result=g.fromPension(mon.uid);
+  if(!result?.mon)return result?.error||'暂时无法取回亲本。';
+  changed();
+ }
+ if(!picks.length)return '暂无可孵目标，等待新亲本或进化道具。';
+ const active=picks.filter(p=>pen.mons.some(x=>x.mon.uid===p.mon.uid));
+ if(!g.pensionHasDitto()||!active.length)return '暂无可用的寄养位。';
+ return '孵化目标 · '+active.map(p=>g.DEX[p.id].name+'（缺 '+p.left+'）').join('、');
+}
+async function checkBreed(){
+ if(!breedOn||breedBusy)return;
+ const ticket=breedToken,g=app?.Game,state=g?.S;
+ const valid=()=>ticket===breedToken&&breedOn&&entered&&visible&&!document.hidden&&profileKey&&state&&
+  g.S===state&&profileKey===profileOf(state.trainer)&&localMode()&&!g.inSandbox()&&!app.Cloud?.checking&&!app.CatchUp?.held&&!app.TabLock?.lost&&
+  !running&&!app.Underground?.busy?.()&&!document.body.classList.contains('mon-sorting')&&!document.querySelector('.pen-egg.hatching,.modal,.rk-fx,.rk-modal,#evt-pick.open');
+ breedBusy=true;
+ let changed=false;
+ try{
+  if(!localMode()){breedStatus='仅在单人本地结算的主标签页运行。';return}
+  if(!valid())return;
+  if(!g.pensionUnlocked()){breedStatus='寄养屋尚未解锁。';return}
+  const pen=g.pension(),received=[];
+  for(const egg of [...pen.eggs]){
+   if(!valid())return;
+   if(!g.eggReady(egg))continue;
+   const opened=await g.openEgg(egg.uid);
+   if(!valid()||g.pension()!==pen)return;
+   if(!opened?.ok||!pen.eggs.includes(egg))continue;
+   const result=g.hatchEgg(egg.uid);
+   if(result?.error){breedStatus=result.error;return}
+   if(!result)continue;
+   changed=true;
+   const mon=result.mon;
+   received.push((mon?.shiny?'★':'')+(g.DEX[mon?.id??result.id]?.name||'宝可梦')+(result.duplicate?'（重复）':''));
+  }
+  if(received.length)breedLast='最近领取 · '+received.join('、');
+  if(!valid())return;
+  if(changed||performance.now()>=breedScan){
+   const evolved=fillEvolution(g,pen);
+   if(evolved){breedLast=[evolved,...(received.length?[breedLast]:[])].join('\n');changed=true}
+   breedStatus=arrangeBreed(g,pen,()=>{changed=true});
+   breedScan=performance.now()+(evolved?1000:5000);
+  }
+ }catch(error){
+  if(ticket===breedToken){resetBreed(false);breedStatus='自动补齐闪光已停止，请检查寄养屋。';remember()}
+  console.warn('FieldDial breeding',error);
+ }finally{
+  breedBusy=false;paintBreed();scheduleBreed();
+  if(changed&&ticket===breedToken&&g.S===state)app.App?.refresh?.();
+ }
+}
+document.addEventListener('visibilitychange',scheduleBreed);
+window.addEventListener('pageshow',scheduleBreed);
+window.addEventListener('pagehide',()=>{breedToken++;clearTimeout(breedTimer)});
 let autoRotate=false,rotateMessage='';
 function paintRotation(){
  const button=$('#team-rotate');
@@ -441,7 +705,7 @@ function readyTrips(){
 }
 stats.tripBays=api=>{bays=api};
 stats.tripMount=mountTrips;
-stats.tripReady=()=>{entered=true;paintTrips();scheduleTrips();scheduleTeamCheck()};
+stats.tripReady=()=>{entered=true;paintTrips();scheduleTrips();scheduleTeamCheck();scheduleBreed()};
 document.addEventListener('visibilitychange',scheduleTrips);
 window.addEventListener('pageshow',scheduleTrips);
 window.addEventListener('pagehide',cancelTimer);
@@ -566,6 +830,7 @@ window.addEventListener('pageshow',()=>{advanceTrips();visible=!document.hidden}
 function remember(){
  if(!profileKey)return;
  const settings=Object.fromEntries(spec.filter(([k])=>conf[k]!==null).map(([k])=>[k,conf[k]]));
+ if(breedOn)settings.autoBreed=true;
  if(autoRotate)settings.autoRotate=true;
  if(autoRank)settings.autoRank=true;
  if(autoDay)settings.autoDay=autoDay;
@@ -592,6 +857,7 @@ function selectProfile(t){
   const legacy=k==='pace'?[1000,1500,2000,3000,5000]:k==='tripPace'?[1000,2000,5000,10000]:[];
   conf[k]=isSpeed(k)&&v===AUTO?AUTO:(!isSpeed(k)||opts.includes(v)||legacy.includes(v))&&Number.isFinite(v)&&v>=min&&v<=max?v:null;
  }
+ resetBreed(prefs.autoBreed===true);
  autoRotate=prefs.autoRotate===true;rotateMessage='';
  autoRank=prefs.autoRank===true;rankMessage='';
  autoReset=prefs.autoReset===true;
@@ -644,6 +910,7 @@ function render(){
   }
  }
  if(g[0]==='野外'){mountRanks();mountRotation()}
+ if(g[0]==='孵蛋')mountBreed();
  if(g[0]==='地下')mountTrips($('main'));
 }
 render();
@@ -728,7 +995,7 @@ function toggle(){const panel=$('#panel');panel.hidden=!panel.hidden;if(!panel.h
 $('#quick').onclick=()=>pace(null);
 $('#mini').onclick=$('#close').onclick=toggle;
 toggle();
-$('#reset').onclick=()=>{autoRotate=false;rotateMessage='';autoRank=false;rankMessage='';scheduleTeamCheck();autoReset=false;stopLoop('');for(const [k] of spec)if(!isSpeed(k))conf[k]=null;sync();render()};
+$('#reset').onclick=()=>{resetBreed(false);autoRotate=false;rotateMessage='';autoRank=false;rankMessage='';scheduleTeamCheck();autoReset=false;stopLoop('');for(const [k] of spec)if(!isSpeed(k))conf[k]=null;sync();render()};
 view.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape'&&!$('#panel').hidden)toggle()});
 view.addEventListener('click',e=>e.stopPropagation());
 function status(msg,ok=false){$('#status').textContent=msg;$('#dot').style.background=$('#status').style.color=ok?'#7ce6be':'#ffca82'}
