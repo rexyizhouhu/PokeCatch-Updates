@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         Poke'Catch · 冒险调节器
 // @namespace    fielddial.pokecatch
-// @version      1.9.27
+// @version      1.9.28
 // @updateURL    https://raw.githubusercontent.com/rexyizhouhu/PokeCatch-Updates/master/PokeCatch-FieldDial.meta.js
 // @downloadURL  https://raw.githubusercontent.com/rexyizhouhu/PokeCatch-Updates/master/PokeCatch-FieldDial.user.js
-// @description  支持自动最高、当前队伍自动升阶。野外固定档最高 16000×、地下固定档最高 45000×。支持捕获、孵蛋、团战、超级石掉落和地下自动配队。仅适配 v0.6.354。野外和地下倍速按角色记忆，重开页面、团战或神兽捕获后继续。
+// @description  支持自动最高、当前队伍自动升阶、满阶满级自动换入闪光。野外固定档最高 16000×、地下固定档最高 45000×。支持捕获、孵蛋、团战、超级石掉落和地下自动配队。仅适配 v0.6.354。野外和地下倍速按角色记忆，重开页面、团战或神兽捕获后继续。
 // @match        https://pokecatch-online.app/*
 // @run-at       document-start
 // @grant        GM_addElement
@@ -65,11 +65,11 @@ footer{border-top:1px solid #2c394b;padding-top:12px;margin-top:12px}
 [data-meter]{display:block;color:#89f1cf;margin-top:5px;font-variant-numeric:tabular-nums}
 .speeds button:last-child{font-size:12px}
 .rank-options{border-top:1px solid #344255;margin-top:14px;padding-top:12px}
-#team-rank{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;padding:7px 11px}
-#team-rank span{text-align:left}#team-rank span small{font-size:12px;font-weight:400;margin-top:1px;color:#c5d5e3}
-#team-rank b{font-size:12px;color:#bfcbdd}
-#team-rank[aria-checked=true]{background:#143d37;border-color:#32776b}
-#team-rank[aria-checked=true] b,#rank-result{color:#89f1cf}
+.rank-options button{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;padding:7px 11px}
+.rank-options button span{text-align:left}.rank-options button span small{font-size:12px;font-weight:400;margin-top:1px;color:#c5d5e3}
+.rank-options button b{font-size:12px;color:#bfcbdd}
+.rank-options button[aria-checked=true]{background:#143d37;border-color:#32776b}
+.rank-options button[aria-checked=true] b,#rank-result,#rotate-result{color:#89f1cf}
 .rank-options small{display:block;line-height:1.55;margin-top:6px;white-space:pre-line;overflow-wrap:anywhere}
 #measured{display:block;color:#89f1cf;font-variant-numeric:tabular-nums}
 @media(max-width:750px){
@@ -244,7 +244,89 @@ function toggleTripReset(){
 }
 // Use the game's active party and its stock-first payment split. Never mutate
 // inventory, rank or XP directly. Recompute every payment after the previous save.
-let autoRank=false,rankTimer=0,rankMessage='';
+let autoRotate=false,rotateMessage='';
+function paintRotation(){
+ const button=$('#team-rotate');
+ if(!button)return;
+ button.disabled=!profileKey;
+ button.setAttribute('aria-checked',String(autoRotate));
+ button.querySelector('b').textContent=autoRotate?'已开启':'已关闭';
+ const result=$('#rotate-result');
+ result.hidden=!rotateMessage;
+ if(result.textContent!==rotateMessage)result.textContent=rotateMessage;
+}
+function mountRotation(){
+ const section=document.createElement('section');
+ section.className='rank-options';
+ section.innerHTML='<button type="button" id="team-rotate" role="switch" aria-label="满阶满级自动换队" aria-describedby="rotate-help"><span>满阶满级自动换队<small>2–6 号位 · 只换入闪光</small></span><b></b></button><small id="rotate-help">V 阶满级后，按能力从高到低换入闪光宝可梦。同形态已有 V 阶就跳过，保留 1 号位，全队限 1 只超级进化。途中换队到下个宝可梦中心生效。</small><small id="rotate-result" role="status"></small>';
+ $('main').append(section);
+ $('#team-rotate').onclick=()=>{
+  if(!profileKey)return;
+  autoRotate=!autoRotate;rotateMessage=autoRotate?'等待检查常规队伍…':'';
+  remember();paintRotation();scheduleTeamCheck();
+ };
+ paintRotation();
+}
+function rotateTeam(g,cfg){
+ const s=g.S,adv=s.adv,team=s.team;
+ if(!adv||adv.event||adv.zone||adv.league||adv.tower||adv.pending||
+    !Array.isArray(team)||team.length<2||document.body.classList.contains('mon-sorting'))return;
+ const max=cfg.UNDERGROUND.RANK_MAX,slots=[];
+ for(let i=1;i<Math.min(team.length,6);i++){
+  const mon=g.getMon(team[i]);
+  if(mon&&!borrowed(mon)&&mon.level>=cfg.MAX_LEVEL&&g.rankOf(mon)===max&&s.mons.includes(mon))slots.push(i);
+ }
+ if(!slots.length){
+  if(!rotateMessage||rotateMessage.startsWith('等待')||rotateMessage.startsWith('暂无'))rotateMessage='正在检测，暂无 V 阶满级队员可换。';
+  return;
+ }
+ const dex=m=>g.DEX[m.id].num??m.id;
+ const excluded=new Set([...team,...(s.road||[])]);
+ // Form IDs, unlike the displayed dex number, distinguish alternate forms.
+ const blocked=new Set();
+ for(const mon of [...g.ownedMons(),...g.tradingMons()]){
+  if(mon&&g.DEX[mon.id]&&!borrowed(mon)&&(g.rankOf(mon)===max||team.includes(mon.uid)))blocked.add(mon.id);
+ }
+ // Match the PC's descending Stats order, independent of its visible filters.
+ const pool=[];
+ for(const mon of g.pcMons()){
+  if(!mon?.shiny||borrowed(mon)||excluded.has(mon.uid)||!g.DEX[mon.id]||
+     blocked.has(mon.id)||g.rankOf(mon)>=max||g.can(mon)||g.getMon(mon.uid)!==mon)continue;
+  const score=g.statTotal(mon);
+  if(Number.isFinite(score))pool.push({mon,score});
+ }
+ pool.sort((a,b)=>b.score-a.score||b.mon.level-a.mon.level||
+  g.rankOf(b.mon)-g.rankOf(a.mon)||dex(a.mon)-dex(b.mon));
+ const next=team.slice(),swaps=[];
+ for(const index of slots){
+  // Native holdsOne counts all Megas as one group. Include slot 1 and earlier picks.
+  const rest=next.filter((_,i)=>i!==index);
+  const pick=pool.find(({mon})=>!blocked.has(mon.id)&&!g.holdsOne(rest,mon));
+  if(!pick)continue;
+  const m=pick.mon;
+  swaps.push({index,from:next[index],to:m.uid});
+  next[index]=m.uid;blocked.add(m.id);
+ }
+ if(!swaps.length){rotateMessage='暂无符合条件的闪光宝可梦，保留原队员。';return}
+ if(next.filter(uid=>g.isMegaMon(g.getMon(uid))).length>1){
+  rotateMessage='队伍中已有多只超级进化宝可梦，暂不换队。';return;
+ }
+ // Like a manual PC swap, leave the live battle and temporary rosters intact.
+ const sets=s.teamSets,order=s.pcOrder;
+ if(s.pcSort==='custom'&&Array.isArray(order)){
+  const replacements=new Map(swaps.map(x=>[x.to,x.from]));
+  const returned=new Set(replacements.values());
+  s.pcOrder=order.filter(id=>!returned.has(id)).map(id=>replacements.get(id)??id);
+  for(const id of returned)if(!s.pcOrder.includes(id))s.pcOrder.push(id);
+ }
+ s.team=next;
+ if(Number.isInteger(sets?.on)&&Array.isArray(sets.list)&&sets.on>=0&&sets.on<sets.list.length)sets.list[sets.on]=next.slice();
+ g.save();
+ app.App.refresh();
+ app.Screens.adventure?.refreshTeam?.();
+ rotateMessage=swaps.map(x=>(x.index+1)+' 号位 → ★'+g.DEX[g.getMon(x.to).id].name).join(' · ');
+}
+let autoRank=false,teamTimer=0,rankMessage='';
 const profileOf=t=>t?.since?'fielddial.v1.'+String(t.since)+'.'+String(t.id??t.tag??''):null;
 function paintRanks(){
  const button=$('#team-rank');
@@ -265,20 +347,29 @@ function mountRanks(){
   if(!profileKey)return;
   autoRank=!autoRank;
   rankMessage=autoRank?'等待检查当前队伍…':'';
-  remember();paintRanks();scheduleRanks();
+  remember();paintRanks();scheduleTeamCheck();
  };
  paintRanks();
 }
-function scheduleRanks(){
- clearTimeout(rankTimer);
- if(autoRank&&entered&&profileKey&&visible&&!document.hidden)rankTimer=setTimeout(checkRanks,1000);
+function scheduleTeamCheck(){
+ clearTimeout(teamTimer);
+ if((autoRank||autoRotate)&&entered&&profileKey&&visible&&!document.hidden)teamTimer=setTimeout(checkTeam,1000);
 }
-function checkRanks(){
+function checkTeam(){
  try{
-  if(!autoRank||!entered||!profileKey||!visible||document.hidden||!localMode()||running)return;
+  if((!autoRank&&!autoRotate)||!entered||!profileKey||!visible||document.hidden||!localMode()||running)return;
   const {Game:g,Underground:u,CONFIG:cfg}=app;
   if(g.inSandbox()||profileOf(g.S?.trainer)!==profileKey||u.busy()||
      document.querySelector('.rk-modal,.rk-fx,#evt-pick.open'))return;
+  if(autoRotate){
+   try{rotateTeam(g,cfg)}
+   catch(error){
+    autoRotate=false;rotateMessage='换队已停止，请检查常规队伍。';
+    remember();console.warn('FieldDial team rotation',error);
+   }
+   paintRotation();
+  }
+  if(!autoRank)return;
   const results=[];
   let short=false;
   for(const mon of g.teamMons()){
@@ -303,11 +394,11 @@ function checkRanks(){
  }catch(error){
   autoRank=false;rankMessage='自动升阶已暂停，请检查队伍和宝石库存。';
   remember();paintRanks();console.warn('FieldDial team rank',error);
- }finally{scheduleRanks()}
+ }finally{scheduleTeamCheck()}
 }
-document.addEventListener('visibilitychange',scheduleRanks);
-window.addEventListener('pageshow',scheduleRanks);
-window.addEventListener('pagehide',()=>clearTimeout(rankTimer));
+document.addEventListener('visibilitychange',scheduleTeamCheck);
+window.addEventListener('pageshow',scheduleTeamCheck);
+window.addEventListener('pagehide',()=>clearTimeout(teamTimer));
 function cancelTimer(){clearTimeout(cycleTimer);cycleTimer=0}
 function stopLoop(msg){
  cancelTimer();runToken++;
@@ -343,7 +434,7 @@ function readyTrips(){
 }
 stats.tripBays=api=>{bays=api};
 stats.tripMount=mountTrips;
-stats.tripReady=()=>{entered=true;paintTrips();scheduleTrips();scheduleRanks()};
+stats.tripReady=()=>{entered=true;paintTrips();scheduleTrips();scheduleTeamCheck()};
 document.addEventListener('visibilitychange',scheduleTrips);
 window.addEventListener('pageshow',scheduleTrips);
 window.addEventListener('pagehide',cancelTimer);
@@ -468,6 +559,7 @@ window.addEventListener('pageshow',()=>{advanceTrips();visible=!document.hidden}
 function remember(){
  if(!profileKey)return;
  const settings=Object.fromEntries(spec.filter(([k])=>conf[k]!==null).map(([k])=>[k,conf[k]]));
+ if(autoRotate)settings.autoRotate=true;
  if(autoRank)settings.autoRank=true;
  if(autoDay)settings.autoDay=autoDay;
  if(autoReset)settings.autoReset=true;
@@ -493,10 +585,11 @@ function selectProfile(t){
   const legacy=k==='pace'?[1000,1500,2000,5000,10000]:k==='tripPace'?[1000,2000,5000,10000]:[];
   conf[k]=isSpeed(k)&&v===AUTO?AUTO:(!isSpeed(k)||opts.includes(v)||legacy.includes(v))&&Number.isFinite(v)&&v>=min&&v<=max?v:null;
  }
+ autoRotate=prefs.autoRotate===true;rotateMessage='';
  autoRank=prefs.autoRank===true;rankMessage='';
  autoReset=prefs.autoReset===true;
  if(typeof prefs.autoDay==="string"&&prefs.autoDay===app?.Underground?.dayKey())autoDay=prefs.autoDay;
- sync(false);render();scheduleTrips();scheduleRanks();
+ sync(false);render();scheduleTrips();scheduleTeamCheck();
  status(failed?'设置读取失败，本次使用原版参数。':next?summary:'请先进入角色，设置才会保存。',!!next&&!failed);
 }
 stats.profile=selectProfile;
@@ -542,7 +635,7 @@ function render(){
    row.append(meter);showRate(k);
   }
  }
- if(g[0]==='野外')mountRanks();
+ if(g[0]==='野外'){mountRanks();mountRotation()}
  if(g[0]==='地下')mountTrips($('main'));
 }
 render();
@@ -628,7 +721,7 @@ stats.halt=()=>{
 function toggle(){const panel=$('#panel');panel.hidden=!panel.hidden;$('#mini').setAttribute('aria-expanded',String(!panel.hidden))}
 $('#mini').onclick=$('#close').onclick=toggle;
 toggle();
-$('#reset').onclick=()=>{autoRank=false;rankMessage='';scheduleRanks();autoReset=false;stopLoop('');for(const [k] of spec)if(!isSpeed(k))conf[k]=null;sync();render()};
+$('#reset').onclick=()=>{autoRotate=false;rotateMessage='';autoRank=false;rankMessage='';scheduleTeamCheck();autoReset=false;stopLoop('');for(const [k] of spec)if(!isSpeed(k))conf[k]=null;sync();render()};
 view.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape'&&!$('#panel').hidden)toggle()});
 view.addEventListener('click',e=>e.stopPropagation());
 function status(msg,ok=false){$('#status').textContent=msg;$('#dot').style.background=$('#status').style.color=ok?'#7ce6be':'#ffca82'}
