@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         Poke'Catch · 冒险调节器 · 触屏版
 // @namespace    fielddial.pokecatch
-// @version      1.9.29
+// @version      1.9.30
 // @updateURL    https://raw.githubusercontent.com/rexyizhouhu/PokeCatch-Updates/master/PokeCatch-iPhone.meta.js
 // @downloadURL  https://raw.githubusercontent.com/rexyizhouhu/PokeCatch-Updates/master/PokeCatch-iPhone.user.js
-// @description  支持自动补齐闪光、自动最高、当前队伍自动升阶、满阶满级自动换入闪光。野外固定档最高 7000×、地下固定档最高 25000×。支持捕获、孵蛋、团战、超级石掉落和地下自动配队。仅适配 v0.6.354。野外和地下倍速按角色记忆，重开页面、团战或神兽捕获后继续。
+// @description  支持自动补齐闪光、自动最高、当前队伍自动升阶、满阶满级自动换入闪光。野外固定档最高 7000×、地下固定档最高 25000×。支持捕获、孵蛋、团战、超级石掉落和地下自动配队。仅适配 v0.6.40。野外和地下倍速按角色记忆，重开页面、团战或神兽捕获后继续。
 // @match        https://pokecatch-online.app/*
 // @run-at       document-start
 // @grant        GM_addElement
@@ -16,7 +16,7 @@
 'use strict';
 const page=typeof unsafeWindow==='undefined'?window:unsafeWindow;
 if(page.top!==page||location.origin!=='https://pokecatch-online.app'||location.pathname!=='/'||'__fieldDial' in page)return;
-const build='a1d85fb417e219a91033558c1585adf8fa86c87c79a43aa329e50549142d033f';
+const build='89f6c77a6ff3642bef1512f3d337ff2ad76332e9aac483d473001febdae752c1';
 const srcURL=location.origin+'/bundle/app.'+build.slice(0,10)+'.js';
 function note(msg){
  const el=document.createElement('div');
@@ -93,7 +93,7 @@ header button{min-width:58px}#panel input{font-size:16px;width:96px}
 <p id="status" role="status">正在启动…</p>
 <small id="measured" hidden></small><nav class="tabs"></nav>
 <main></main><small id="help"></small>
-<footer><button id="reset">重置其他设置</button><small>官网 v0.6.354</small></footer>
+<footer><button id="reset">重置其他设置</button><small>官网 v0.6.40</small></footer>
 <p>改动可能随官网自动同步。重置保留两项倍速，不能撤销已产生的进度。</p>
 </section>
 <div style="display:flex;align-items:center;gap:4px"><span id="rate" hidden style="font-size:12px;background:#131c29;border-radius:8px;padding:5px"></span><div id="shifts">${factors.map(n=>'<button data-factor="'+n+'">'+n+'×</button>').join('')}</div><button id="quick" hidden>停止</button><button id="mini" aria-expanded="true"><i id="dot"></i><span>调节</span></button></div>`;
@@ -307,11 +307,12 @@ function evolutionPlan(g,mon,owned,stock,seen=new Set()){
  }
  return null;
 }
-function fillEvolution(g,pen){
+function fillEvolution(g){
  const protectedIds=protectedBreeders(g),groups=new Map(),candidates=[];
  for(const ids of [...(g.S.teamSets?.list||[]),...Object.values(g.S.eventTeams||{})])
   if(Array.isArray(ids))for(const uid of ids)protectedIds.add(uid);
- const inPen=new Set(pen.mons.map(x=>x.mon.uid));
+ for(const slot of g.penSupports())protectedIds.add(slot.mon.uid);
+ const inPen=new Set(g.penGuests().map(x=>x.mon.uid));
  for(const m of g.ownedMons()){
   if(!m?.shiny||borrowed(m))continue;
   const side=g.groupOf(m.reg);
@@ -373,7 +374,7 @@ function paintBreed(){
 function mountBreed(){
  const section=document.createElement('section');
  section.className='rank-options';
- section.innerHTML='<button type="button" id="auto-breed" role="switch" aria-label="自动补齐闪光" aria-describedby="breed-help"><span>自动补齐闪光<small>自动寄养、领取和进化</small></span><b></b></button><small id="breed-help">接管已解锁的寄养位并领取到期蛋。用库存糖果、进化道具和闪光超级石进化重复闪光，保留每种形态最后一只。不自动购买。</small><small id="breed-result" role="status"></small>';
+ section.innerHTML='<button type="button" id="auto-breed" role="switch" aria-label="自动补齐闪光" aria-describedby="breed-help"><span>自动补齐闪光<small>自动寄养、领取和进化</small></span><b></b></button><small id="breed-help">接管已解锁的寄养位并领取到期蛋。有空辅助位时自动放入百变怪，按游戏规则锁定 6 小时。用库存糖果、进化道具和闪光超级石进化重复闪光，保留每种形态最后一只。不自动购买。</small><small id="breed-result" role="status"></small>';
  $('main').append(section);
  $('#auto-breed').onclick=()=>{
   if(!profileKey)return;
@@ -390,15 +391,15 @@ function resetBreed(on){
  breedStatus=on?'等待检查寄养屋…':'';
  scheduleBreed();
 }
-function planBreed(g,pen,capacity){
+function planBreed(g,capacity){
  const cfg=app.CONFIG.PENSION,forms=app.FORMS;
  const reserved=protectedBreeders(g);
- const residents=new Set(pen.mons.map(slot=>slot.mon.uid));
+ const guests=g.penGuests(),residents=new Set(guests.map(slot=>slot.mon.uid));
  const available=g.pcMons().filter(m=>!reserved.has(m.uid)&&!borrowed(m));
- const ditto=g.pensionDitto()||available.find(m=>m.id===g.DITTO);
+ const ditto=g.pensionDitto()||available.find(m=>m.id===g.DITTO&&m.shiny)||available.find(m=>m.id===g.DITTO);
  if(!ditto)return {why:'需要一只不在队伍中的百变怪。'};
  const groups=new Map(),targets=new Map();
- for(const m of [...pen.mons.map(slot=>slot.mon),...available]){
+ for(const m of [...guests.map(slot=>slot.mon),...available]){
   if(m.id===g.DITTO||borrowed(m)||!g.canLay(m))continue;
   const egg=cfg.LAYS?.[m.id]??forms?.eggOf?.(m.id)??g.famHead(m.id);
   const id=forms?.hatchForm?.(egg)??egg;
@@ -427,9 +428,9 @@ function planBreed(g,pen,capacity){
  for(const row of rows)row.parents.sort((a,b)=>Number(!!b.shiny)-Number(!!a.shiny)||Number(residents.has(b.uid))-Number(residents.has(a.uid)));
  rows.sort((a,b)=>Number(b.missing)-Number(a.missing)||Number(a.have)-Number(b.have)||
   Number(residents.has(b.parents[0].uid))-Number(residents.has(a.parents[0].uid))||a.id-b.id);
- const picks=[],families=new Set(),singles=new Set();
+ const picks=[],families=new Set(),singles=new Set(g.penSupports().map(x=>g.singleOf(x.mon.id)).filter(Boolean));
  for(const row of rows){
-  if(picks.length>=capacity-1)break;
+  if(picks.length>=capacity)break;
   if(families.has(row.familyKey)||g.isDup({id:row.id,reg:row.reg,shiny:true},row.reg))continue;
   const mon=row.parents.find(m=>!singles.has(g.singleOf(m.id)));
   if(!mon)continue;
@@ -439,34 +440,43 @@ function planBreed(g,pen,capacity){
  }
  return {ditto,picks,reserved};
 }
-function arrangeBreed(g,pen,changed){
+function arrangeBreed(g,changed){
  const capacity=g.penOpen('slots');
- if(capacity<2)return '至少需要 2 个已解锁的寄养位。';
- const plan=planBreed(g,pen,capacity);
+ if(capacity<1)return '需要已解锁的寄养位。';
+ const plan=planBreed(g,capacity);
  if(plan.why)return plan.why;
  const {ditto,picks,reserved}=plan;
- const wanted=new Set([ditto.uid,...picks.map(x=>x.mon.uid)]);
+ // Since v0.6.40 Ditto uses a separate support slot. Keep existing supports intact.
+ if(picks.length&&!g.pensionHasDitto()){
+  if(g.penSupports().length>=g.penOpen('support'))return '辅助位已满，请为百变怪预留一个辅助位。';
+  if(reserved.has(ditto.uid)||g.getMon(ditto.uid)!==ditto||borrowed(ditto))return '百变怪暂不可用。';
+  const result=g.toPension(ditto.uid,Infinity,true);
+  if(!result?.mon||!g.pensionHasDitto())return result?.error||'暂时无法放入百变怪。';
+  changed();
+ }
+ const wanted=new Set(picks.map(x=>x.mon.uid));
  const movable=m=>m.id!==g.DITTO&&!borrowed(m)&&!wanted.has(m.uid);
- for(const m of (picks.length?[ditto,...picks.map(x=>x.mon)]:[])){
-  if(pen.mons.some(x=>x.mon.uid===m.uid))continue;
+ for(const {mon:m} of picks){
+  const guests=g.penGuests();
+  if(guests.some(x=>x.mon.uid===m.uid))continue;
   if(reserved.has(m.uid)||g.getMon(m.uid)!==m||borrowed(m))continue;
   const single=g.singleOf(m.id);
-  const conflict=single&&pen.mons.find(x=>g.singleOf(x.mon.id)===single);
+  const conflict=single&&guests.find(x=>g.singleOf(x.mon.id)===single);
   if(conflict&&!movable(conflict.mon))continue;
-  const out=conflict||(pen.mons.length>=capacity&&pen.mons.find(x=>movable(x.mon)));
-  if(!out&&pen.mons.length>=capacity)continue;
+  const out=conflict||(guests.length>=capacity&&guests.find(x=>movable(x.mon)));
+  if(!out&&guests.length>=capacity)continue;
   const result=out?g.swapPension(m.uid,out.mon.uid):g.toPension(m.uid);
   if(!result?.mon)return result?.error||'寄养暂不可用。';
   changed();
  }
- for(const {mon} of [...pen.mons]){
+ for(const {mon} of g.penGuests()){
   if(!movable(mon)||!g.canLay(mon))continue;
   const result=g.fromPension(mon.uid);
   if(!result?.mon)return result?.error||'暂时无法取回亲本。';
   changed();
  }
  if(!picks.length)return '暂无可孵目标，等待新亲本或进化道具。';
- const active=picks.filter(p=>pen.mons.some(x=>x.mon.uid===p.mon.uid));
+ const active=picks.filter(p=>g.penGuests().some(x=>x.mon.uid===p.mon.uid));
  if(!g.pensionHasDitto()||!active.length)return '暂无可用的寄养位。';
  return '孵化目标 · '+active.map(p=>g.DEX[p.id].name+'（缺 '+p.left+'）').join('、');
 }
@@ -499,9 +509,9 @@ async function checkBreed(){
   if(received.length)breedLast='最近领取 · '+received.join('、');
   if(!valid())return;
   if(changed||performance.now()>=breedScan){
-   const evolved=fillEvolution(g,pen);
+   const evolved=fillEvolution(g);
    if(evolved){breedLast=[evolved,...(received.length?[breedLast]:[])].join('\n');changed=true}
-   breedStatus=arrangeBreed(g,pen,()=>{changed=true});
+   breedStatus=arrangeBreed(g,()=>{changed=true});
    breedScan=performance.now()+(evolved?1000:5000);
   }
  }catch(error){
@@ -1011,47 +1021,48 @@ function tune(src){
  const sub=(s,t,n)=>{src=edit(src,s,t.replaceAll('@',d),n)};
 // Use the game's normal step, save and rendering functions. The selected multiplier
 // is saved in the panel profile, independently of the game's own speed.
- sub('G.load(),t.UI.syncCalm()','G.load(),@profile(G.S.trainer),t.UI.syncCalm()');
- sub('try{t.Adventure.ensure()}catch(bs)','@profile(G.S.trainer);try{t.Adventure.ensure()}catch(bs)');
+ sub('I.load(),t.UI.syncCalm()','I.load(),@profile(I.S.trainer),t.UI.syncCalm()');
+ sub('try{t.Adventure.ensure()}catch(ua)','@profile(I.S.trainer);try{t.Adventure.ensure()}catch(ua)');
  sub('SPEEDS:[1,4],SPEED_PACE:', 'SPEEDS:[1,4,'+factors.join(',')+'],SPEED_PACE:');
- sub('!D&&!se.paused&&!se.pending&&(he()||!ae(se))&&ct.addTime','!@canBatch(se)&&!D&&!se.paused&&!se.pending&&(he()||!ae(se))&&ct.addTime');
- sub('function Yn(){const u=U();','function Yn(){const u=@fieldReady(n.S.adv)?n.S.adv:U();');
- sub('function Tr(u){const S=U();','function Tr(u){const S=@fieldReady(n.S.adv)?n.S.adv:U();');
- sub('let xa;try{xa=ct.step()',`let xa;if(@canBatch(se)&&ge.teamMons().length){
+ sub('!ne&&!Le.paused&&!Le.pending&&(ee()||!ft(Le))&&_t.addTime','!@canBatch(Le)&&!ne&&!Le.paused&&!Le.pending&&(ee()||!ft(Le))&&_t.addTime');
+ sub('function Qo(){const R=Ze();','function Qo(){const R=@fieldReady(S.S.adv)?S.S.adv:Ze();');
+ sub('function tl(R){const K=Ze();','function tl(R){const K=@fieldReady(S.S.adv)?S.S.adv:Ze();');
+ sub('let Pe;try{Pe=_t.step()',`let Pe;if(@canBatch(Le)&&O.teamMons().length){
   try{
-   I=!0;
-   xa=@batch(ge,ct,()=>ct.step(),U.ACTION_MS);
-   ge.S.lastTick=ge.time();
-   if(Date.now()-$e>3000){ge.save();$e=Date.now()}
+   Jo=!0;
+   Pe=@batch(O,_t,()=>_t.step(),Ze.ACTION_MS);
+   O.S.lastTick=O.time();
+   if(Date.now()-ye>3000){O.save();ye=Date.now()}
   }catch(problem){console.error(problem);@halt()}
-  if(!xa){await ((@local.pace>=7000?@yieldField():null)??vt(@local.pace>=1000?1:@local.pace===500?5:28));continue}
- }if(I&&he()){I=!1;hs();t.App.refreshHeader()}try{xa??=ct.step()`);
- sub('Math.min(1,n.shinyRate(i.regionOf(u.chapter).key)*n.buffMult("shiny"))','(@local.shine??Math.min(1,n.shinyRate(i.regionOf(u.chapter).key)*n.buffMult("shiny")))');
- sub('return Math.min(a.CAPTURE_MAX*Ve,ft*Ve)','const scene=G(),fight=scene.battle;return (fight?.raid?@local.raid:!fight?.roam&&!fight?.elite&&(S.legendary||S.mythical)&&(fight?.zone||fight?.event||scene.event)?@local.legend:!scene.event&&!scene.zone&&!fight?.roam&&!fight?.event&&fight?.kind==="wild"&&Je==null?@local.catch:null)??Math.min(a.CAPTURE_MAX*Ve,ft*Ve)');
- sub('prob:S?1:a.ROAMING.CATCH*n.buffMult("capture")','prob:S?1:(@local.roam??a.ROAMING.CATCH*n.buffMult("capture"))');
- sub('yi().length?Cs.EGG_MIN*6e4:0','yi().length?(@local.lay==null?Cs.EGG_MIN*6e4:@local.lay*1000):0');
- sub('hatchAt:z+Cs.HATCH_MIN*6e4','hatchAt:z+(@local.hatch==null?Cs.HATCH_MIN*6e4:@local.hatch*1000)',2);
- sub('return(Pe?Math.max(Pe,z):z)*(o.bx?Cs.SHINY_BERRY_MULT:1)','return @local.egg??((Pe?Math.max(Pe,z):z)*(o.bx?Cs.SHINY_BERRY_MULT:1))');
- sub('hpPower:i.BOSS.HP*Ls','hpPower:(@local.hp??1)*i.BOSS.HP*Ls');
- sub('power:i.BOSS.POWER*Ls','power:(@local.power??1)*i.BOSS.POWER*Ls');
- sub('prob:a.ELITE.CHROMA.CATCH','prob:@local.elite??a.ELITE.CHROMA.CATCH',2);
- sub('Math.round(U.RAID.CATCH*100)','Math.round((@local.raid??U.RAID.CATCH)*100)');
- sub('Math.round(Y.RAID.CATCH*100)','Math.round((@local.raid??Y.RAID.CATCH)*100)');
- sub('H=Q=>$e(Q,0)<n().SHINY','H=Q=>$e(Q,0)<(@local.mega??n().SHINY)');
- sub('function he(Q,Re){const ve=nt(Q),V=ve.gem','function he(Q,Re){if(@local.gem!=null)return @local.gem;const ve=nt(Q),V=ve.gem');
+  if(!Pe){await ((@local.pace>=7000?@yieldField():null)??wo(@local.pace>=1000?1:@local.pace===500?5:28));continue}
+ }if(Jo&&ee()){Jo=!1;Mo();t.App.refreshHeader()}try{Pe??=_t.step()`);
+ sub('Math.min(1,S.shinyRate(x.regionOf(R.chapter).key)*S.buffMult("shiny"))','(@local.shine??Math.min(1,S.shinyRate(x.regionOf(R.chapter).key)*S.buffMult("shiny")))');
+ sub('return Math.min(n.CAPTURE_MAX*Et,Gt*Et)','const scene=I(),fight=scene.battle;return (fight?.raid?@local.raid:!fight?.roam&&!fight?.elite&&(K.legendary||K.mythical)&&(fight?.zone||fight?.event||scene.event)?@local.legend:!scene.event&&!scene.zone&&!fight?.roam&&!fight?.event&&fight?.kind==="wild"&&nt==null?@local.catch:null)??Math.min(n.CAPTURE_MAX*Et,Gt*Et)');
+ sub('prob:K?1:n.ROAMING.CATCH*S.buffMult("capture")','prob:K?1:(@local.roam??n.ROAMING.CATCH*S.buffMult("capture"))');
+ sub('fl().length?sr.EGG_MIN*6e4:0','fl().length?(@local.lay==null?sr.EGG_MIN*6e4:@local.lay*1000):0');
+ sub('oi=()=>Math.min(ll("hatch")??sr.HATCH_MIN,sr.HATCH_MIN)*6e4','oi=()=>@local.hatch==null?Math.min(ll("hatch")??sr.HATCH_MIN,sr.HATCH_MIN)*6e4:@local.hatch*1000');
+ sub('return(i?Math.max(i,B):B)*(M.bx?sr.SHINY_BERRY_MULT:1)*(M.sd||1)','return @local.egg??((i?Math.max(i,B):B)*(M.bx?sr.SHINY_BERRY_MULT:1)*(M.sd||1))');
+ sub('hpPower:x.BOSS.HP*hn','hpPower:(@local.hp??1)*x.BOSS.HP*hn');
+ sub('power:x.BOSS.POWER*hn','power:(@local.power??1)*x.BOSS.POWER*hn');
+ sub('prob:t.LegendZones.get(R.zone)?.mega?t.MegaRaid.odds(R.zone,!0):n.ELITE.CHROMA.CATCH','prob:@local.elite??(t.LegendZones.get(R.zone)?.mega?t.MegaRaid.odds(R.zone,!0):n.ELITE.CHROMA.CATCH)');
+ sub('prob:t.MegaRaid.odds(R.zone),ball:', 'prob:@local.elite??t.MegaRaid.odds(R.zone),ball:');
+ sub('Math.round(Ze.RAID.CATCH*100)','Math.round((@local.raid??Ze.RAID.CATCH)*100)');
+ sub('Math.round(ce.RAID.CATCH*100)','Math.round((@local.raid??ce.RAID.CATCH)*100)');
+ sub('fe=at=>pe(at,0)<S().SHINY','fe=at=>pe(at,0)<(@local.mega??S().SHINY)');
+ sub('function ee(at,Xe){const se=We(at),$e=se.gem','function ee(at,Xe){if(@local.gem!=null)return @local.gem;const se=We(at),$e=se.gem');
  // Keep wild eligibility, colour selection, and the game's miss counter intact.
- sub('Q=Ge=>Math.min(1,Ge.rate+Math.max(0,ee(Ge)+2-ae(Ge))*he.STEP)','Q=Ge=>@local.wildGem??Math.min(1,Ge.rate+Math.max(0,ee(Ge)+2-ae(Ge))*he.STEP)');
+ sub('Ve=pt=>Math.min(1,pt.rate+Math.max(0,Y(pt)+2-ee(pt))*gt.STEP)','Ve=pt=>@local.wildGem??Math.min(1,pt.rate+Math.max(0,Y(pt)+2-ee(pt))*gt.STEP)');
  // Clear only successfully returned party members, after rewards and before persistence.
- sub('t.FriendLend?.under(Ra);return a.save(),{floor:sa,from:Xe.from','t.FriendLend?.under(Ra);@onTripReturn(Te,Xe.mons);return a.save(),{floor:sa,from:Xe.from');
+ sub('t.FriendLend?.under(Qa);return n.save(),{floor:Bt,from:Re.from','t.FriendLend?.under(Qa);@onTripReturn(St,Re.mons);return n.save(),{floor:Bt,from:Re.from');
  // The local daily limit does not change the number of trips already sent.
- sub('nt=()=>i().PER_BOUGHT.reduce((ht,Te,Xe)=>ht+(Xe<Ee()?Te:0),i().PER_DAY),et=()=>i().PER_BOUGHT[Ee()]??0',
-     'fieldDaily=()=>@local.dailyTrips,nt=()=>fieldDaily()??i().PER_BOUGHT.reduce((ht,Te,Xe)=>ht+(Xe<Ee()?Te:0),i().PER_DAY),et=()=>fieldDaily()!=null?0:i().PER_BOUGHT[Ee()]??0');
- sub('Rs.Underground=function(){const a=t.Game,','Rs.Underground=function(){@bindTrips(t);const a=t.Game,');
- sub('function Rt(ht,Te=a.time()){const Xe=ht.recalled??Te','function Rt(ht,Te=a.time()){@tickTrips();const Xe=ht.recalled??Te');
- sub('t.TabLock?.mine()===!1||(He(),t.FriendLend?.keep(),t.Cloud?.touch(o?.idle===!0)','t.TabLock?.mine()===!1||(@tickTrips(),He(),t.FriendLend?.keep(),t.Cloud?.touch(o?.idle===!0)');
- sub('t.Screens.underground={render:wa','@tripBays({slot:l,team:Ce,from:nt,name:id=>A.DEX[id]?.name||String(id),refresh:()=>{if(ye())wa()}});t.Screens.underground={render:wa');
- sub('R.querySelector(".ug").dataset.tab=Se','@tripMount(R.querySelector(".ug-pg-exp")),R.querySelector(".ug").dataset.tab=Se');
- sub('for(const bs of Object.values(t.Screens))bs.init?.();','for(const bs of Object.values(t.Screens))bs.init?.();@tripReady();');
+ sub('We=()=>x().PER_BOUGHT.reduce((Ce,St,Re)=>Ce+(Re<na()?St:0),x().PER_DAY),Ue=()=>x().PER_BOUGHT[na()]??0',
+     'fieldDaily=()=>@local.dailyTrips,We=()=>fieldDaily()??x().PER_BOUGHT.reduce((Ce,St,Re)=>Ce+(Re<na()?St:0),x().PER_DAY),Ue=()=>fieldDaily()!=null?0:x().PER_BOUGHT[na()]??0');
+ sub('hs.Underground=function(){const n=t.Game,','hs.Underground=function(){@bindTrips(t);const n=t.Game,');
+ sub('function Be(Ce,St=n.time()){const Re=Ce.recalled??St','function Be(Ce,St=n.time()){@tickTrips();const Re=Ce.recalled??St');
+ sub('t.TabLock?.mine()===!1||(ft(),t.FriendLend?.keep(),t.Cloud?.touch(M?.idle===!0)','t.TabLock?.mine()===!1||(@tickTrips(),ft(),t.FriendLend?.keep(),t.Cloud?.touch(M?.idle===!0)');
+ sub('t.Screens.underground={render:ma','@tripBays({slot:E,team:wt,from:rt,name:id=>re.DEX[id]?.name||String(id),refresh:()=>{if(Ue())ma()}});t.Screens.underground={render:ma');
+ sub('Vt.querySelector(".ug").dataset.tab=c','@tripMount(Vt.querySelector(".ug-pg-exp")),Vt.querySelector(".ug").dataset.tab=c');
+ sub('for(const ua of Object.values(t.Screens))ua.init?.();','for(const ua of Object.values(t.Screens))ua.init?.();@tripReady();');
  return src;
 }
 // Only the exact release named above is supported. Unknown builds load unchanged.
@@ -1109,7 +1120,7 @@ function insert(node){
   if(node.src===srcURL&&document.body&&!node.integrity){
    void load(this,node);return node;
   }
-  note('当前游戏文件与调节器不匹配。仅适配 v0.6.354（'+build.slice(0,10)+'），本次运行官网原版。请检查脚本更新。');
+  note('当前游戏文件与调节器不匹配。仅适配 v0.6.40（'+build.slice(0,10)+'），本次运行官网原版。请检查脚本更新。');
  }
  return append.call(this,node);
 }
